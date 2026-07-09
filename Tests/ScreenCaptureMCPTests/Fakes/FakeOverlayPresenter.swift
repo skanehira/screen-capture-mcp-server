@@ -4,11 +4,11 @@ final class FakeOverlayPresenter: OverlayPresenting, @unchecked Sendable {
     private(set) var shownTargets: [CaptureTarget] = []
     private(set) var hideCallCount = 0
 
-    func show(for target: CaptureTarget, handle: any CaptureHandle) {
+    func show(for target: CaptureTarget, handle: any CaptureHandle) async {
         shownTargets.append(target)
     }
 
-    func hide() {
+    func hide() async {
         hideCallCount += 1
     }
 }

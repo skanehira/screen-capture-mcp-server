@@ -77,24 +77,24 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 外部 I/O（ScreenCaptureKit のピッカー・キャプチャ、AppKit のウィンドウ描画）は人手のクリック操作とネイティブ UI 描画を伴い、自動テストで再現できない（DESIGN.md#テスト戦略方針）。そのため本フェーズは RED/GREEN を適用せず、[FEASIBILITY.md](./FEASIBILITY.md) の PoC で実証済みの API 呼び出し（`SCContentSharingPicker` / `SCScreenshotManager.captureImage` / `NSApplication` + `NSWindow`）をアダプタとして実装し、手動確認で担保する。
 
-- [ ] `ContentPickerAdapter`（`ContentPicking` 準拠）を実装。`SCContentSharingPicker.shared` の提示・observer コールバックを `PickerOutcome` に変換する（PoC の `PickerCoordinator` の構成を踏襲）
-- [ ] `ScreenCaptureAdapter`（`ScreenCapturing` 準拠）を実装。`SCScreenshotManager.captureImage(contentFilter:configuration:)` を呼び、`CGImage` を PNG エンコードして `Capture` にする。対象消失・権限不足のエラーを `CaptureOutcome` の該当 case に分類する（DESIGN_DETAIL.md#エラー戦略具体）
-- [ ] `SelectionOverlayWindow`（`OverlayPresenting` 準拠）を実装。`.borderless` / `level = .floating` / `ignoresMouseEvents = true` の `NSWindow`。ウィンドウ選択時は `Timer`（300ms 間隔）で対象フレームをポーリング追従、ディスプレイ選択時は静的フレーム固定（DESIGN_DETAIL.md#オーバーレイの実装方針）
-- [ ] 標準エラー出力へのログ関数（`logErr`、PoC を踏襲）を Infrastructure 共通ユーティリティとして実装し、標準出力への出力が無いことを確認（JSON-RPC フレーミング破損防止）
-- [ ] 手動確認: `ContentPickerAdapter` 単体でピッカーが表示され選択・キャンセルの両方が `PickerOutcome` に正しく変換されることを実機で確認
-- [ ] 手動確認: `ScreenCaptureAdapter` 単体でウィンドウ・ディスプレイそれぞれのキャプチャが成功し PNG が得られることを実機で確認
-- [ ] 手動確認: `SelectionOverlayWindow` がウィンドウ移動に追従し、キャプチャ直前後で hide/show が正しく切り替わることを実機で確認
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format の実行と確認（実機依存のため build のみ、テストは対象外）
+- [x] `ContentPickerAdapter`（`ContentPicking` 準拠）を実装。`SCContentSharingPicker.shared` の提示・observer コールバックを `PickerOutcome` に変換する（PoC の `PickerCoordinator` の構成を踏襲）
+- [x] `ScreenCaptureAdapter`（`ScreenCapturing` 準拠）を実装。`SCScreenshotManager.captureImage(contentFilter:configuration:)` を呼び、`CGImage` を PNG エンコードして `Capture` にする。対象消失・権限不足のエラーを `CaptureOutcome` の該当 case に分類する（DESIGN_DETAIL.md#エラー戦略具体。実装中に判明した macOS 15.2+ の `includedWindows`/`includedDisplays` API 依存を DESIGN.md/DESIGN_DETAIL.md/Package.swift に反映済み）
+- [x] `SelectionOverlayWindow`（`OverlayPresenting` 準拠）を実装。`.borderless` / `level = .floating` / `ignoresMouseEvents = true` の `NSWindow`。ウィンドウ選択時は `Timer`（300ms 間隔）で対象フレームをポーリング追従、ディスプレイ選択時は静的フレーム固定（DESIGN_DETAIL.md#オーバーレイの実装方針。`show`/`hide` は実装中に判明した理由で async 化）
+- [x] 標準エラー出力へのログ関数（`logErr`、PoC を踏襲）を Infrastructure 共通ユーティリティとして実装し、標準出力への出力が無いことを確認（JSON-RPC フレーミング破損防止）
+- [x] 手動確認（実機、`claude mcp add` → `/mcp` 承認 → 実ツール呼び出し）: `select_target` でウィンドウ（Vivaldi、アプリ名＋タイトル込み）を選択→確定できることを確認。**未検証**: ピッカーのキャンセル経路、ディスプレイ選択
+- [x] 手動確認: `capture` で選択済みウィンドウの実際の画面内容が PNG 画像として正しく返り、Claude Code 側で画像として認識されることを確認。**未検証**: ディスプレイのキャプチャ
+- [x] 手動確認: `hide()`→`capture()`→`show()` がエラーなく完了し、撮影結果に枠線オーバーレイが写り込んでいないことを確認。**未検証**: ウィンドウ移動時の枠線追従の目視確認（Timer ポーリングのロジック自体はレビュー済みだが、実際に動かして確認していない）
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件。review-tdd: retrofit箇所はok、Infrastructure本体はテスト対象外として明示的にスコープ外）
+- [x] [CHECK] lint/format の実行と確認（実機依存のため build のみ、テストは対象外。`swift build` warning のみで success）
 
 ### フェーズ7: 統合・ブートストラップ・配布
 
-- [ ] `main.swift` を実装: `NSApplication.shared` をメインスレッドで起動（`.accessory` ポリシー）、`Server`（`select_target`/`capture` ツールを実 Infrastructure アダプタで DI）を非同期タスクで `StdioTransport` 起動（PoC の構成を踏襲、DESIGN_DETAIL.md#コンポーネント間の通信）
-- [ ] `.claude/commands/capture-screen.md` を作成（DESIGN_DETAIL.md#スラッシュコマンド定義の内容そのまま）
-- [ ] `.claude/commands/capture.md` を作成（同上、`$ARGUMENTS` 込み）
-- [ ] `swift build -c release` でリリースビルドが成功することを確認
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] `main.swift` を実装: `NSApplication.shared` をメインスレッドで起動（`.accessory` ポリシー）、`Server`（`select_target`/`capture` ツールを実 Infrastructure アダプタで DI）を非同期タスクで `StdioTransport` 起動（PoC の構成を踏襲、DESIGN_DETAIL.md#コンポーネント間の通信。`ContentPickerAdapter`/`SelectionOverlayWindow` は両UseCaseで共有する単一インスタンスとして DI（別インスタンスだとオーバーレイ状態が分裂するバグになるため）
+- [x] `.claude/commands/capture-screen.md` を作成（DESIGN_DETAIL.md#スラッシュコマンド定義の内容そのまま）
+- [x] `.claude/commands/capture.md` を作成（同上、`$ARGUMENTS` 込み）
+- [x] `swift build -c release` でリリースビルドが成功することを確認
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件。実機で select_target→capture の一連が実際の Claude Code セッションから動作することを確認済み）
+- [x] [CHECK] lint/format/build の実行と確認（`swift build -c release` success、`swift test` 23件green）
 
 ### フェーズ8: 品質保証（テスト・CI・検証手順）
 

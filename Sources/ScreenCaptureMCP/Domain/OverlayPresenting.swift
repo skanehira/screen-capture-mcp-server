@@ -1,4 +1,4 @@
 protocol OverlayPresenting: Sendable {
-    func show(for target: CaptureTarget, handle: any CaptureHandle)
-    func hide()
+    func show(for target: CaptureTarget, handle: any CaptureHandle) async
+    func hide() async
 }

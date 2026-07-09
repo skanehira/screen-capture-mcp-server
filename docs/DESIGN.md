@@ -72,7 +72,7 @@ flowchart TB
 | MCP SDK      | `modelcontextprotocol/swift-sdk`（公式）                                          | stdio transport・image content 返却に対応済みであることを PoC で確認済み ([FEASIBILITY.md](./FEASIBILITY.md))                        |
 | キャプチャ   | ScreenCaptureKit（`SCContentSharingPicker` + `SCScreenshotManager.captureImage`） | ネイティブなピッカー UI とワンショットのスクリーンショット取得 API が揃っており、要求された Zoom 風の選択体験に直結する              |
 | オーバーレイ | AppKit `NSWindow`（透明・クリックスルー・`.floating` レベル）                     | ネイティブな最前面描画とクリックスルーが標準 API で実現できる                                                                        |
-| 対象 OS      | macOS 14 (Sonoma) 以降                                                            | `SCContentSharingPicker` の最小要件                                                                                                  |
+| 対象 OS      | macOS 15.2 (Sequoia) 以降                                                         | `SCContentSharingPicker` 自体は macOS 14+ で動くが、選択結果から表示名（アプリ名・ウィンドウタイトル）を得るための `SCContentFilter.includedWindows` / `includedDisplays` が macOS 15.2+ 限定のため（フェーズ6実装中に判明、実機 SDK ヘッダーで確認） |
 | 配布形態     | 裸の単一実行ファイル（`.app` バンドル不要）                                       | PoC で `.app` バンドル化なしにピッカー提示・キャプチャ・Dock アイコン非表示（`.accessory` ポリシー）まですべて成立することを確認済み |
 | 永続化       | なし（プロセスメモリ上のみ）                                                      | ドメインが単一集約・履歴管理不要（[DOMAIN_MODEL.md](./DOMAIN_MODEL.md)）であり、外部ストレージを持ち込む必要がない                   |
 

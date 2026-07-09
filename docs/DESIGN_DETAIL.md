@@ -6,6 +6,7 @@
 
 - **Claude Code ⇄ 本サーバー**: MCP の stdio transport（JSON-RPC 2.0、改行区切り）。同期/非同期の切り分けは MCP SDK に委ねる（`Server` は actor、`CallTool` ハンドラは `async`）
 - **本サーバー内部（MCP層→Application層→Infrastructure層）**: プロセス内の直接の関数呼び出し（Swift concurrency の `async/await`）。プロセス間通信は発生しない
+- **`SelectionState` への並行アクセス**: MCP SDK は `tools/call` リクエストごとに独立した `Task` でハンドラを呼ぶため、理論上は複数のツール呼び出しが重なると同一の `SelectionState`（`main.swift` の `Task` 内で捕捉した `var`）を同時に書き換えうる。Swift 6 言語モードではこれはコンパイルエラーになるが、`Package.swift` は `.swiftLanguageMode(.v5)` を採用しているため警告に留まる（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で決定した言語モード）。actor によるシリアライズも検討したが、`SelectTargetUseCase` / `CaptureUseCase` の `state: inout SelectionState` シグネチャ（外部 I/O への `await` を挟みながら状態を書き換える設計）と、Swift の「actor 分離ストレージを `inout` のまま `async` 関数へ渡せない」という言語制約が根本的に相容れない。本サーバーはシングルクライアント（Claude Code の1セッション）からの逐次的なツール呼び出しのみを前提とし、MCP のツール呼び出しは通常1つの完了を待ってから次を発行するため、実運用でこの競合が顕在化する可能性は低いと判断し、対処しない（YAGNI）。将来複数クライアントやパイプライン実行に対応する必要が生じた場合に再検討する
 - **本サーバー ⇄ macOS**: `SCContentSharingPicker` / `SCScreenshotManager` / `NSWindow` はいずれも同一プロセス内の Apple フレームワーク呼び出し。ピッカーの提示・選択確定は observer コールバック経由の非同期通知（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で実証済み）
 
 ## API 設計
@@ -276,10 +277,12 @@ protocol ScreenCapturing {
     func capture(_ handle: any CaptureHandle) async -> CaptureOutcome
 }
 protocol OverlayPresenting {
-    func show(for target: CaptureTarget, handle: any CaptureHandle)
-    func hide()
+    func show(for target: CaptureTarget, handle: any CaptureHandle) async
+    func hide() async
 }
 ```
+
+`OverlayPresenting` の2メソッドは `async`（実装中に判明した補正、P2）。AppKit の `NSWindow` 操作はメインスレッドで完了させる必要があり、特に `hide()` は「キャプチャ実行前に確実に非表示が完了している」ことを呼び出し側が `await` できないと、撮影に枠線が写り込む競合状態を防げない。
 
 - `FakeContentPicker`: あらかじめ設定した `PickerOutcome`（`.selected` / `.cancelled` / `.failed`）を返す手書きスタブ
 - `FakeScreenCapturer`: あらかじめ設定した `CaptureOutcome`（`.captured(Data)` / `.targetUnavailable` / `.captureFailed(.permissionDenied)` / `.captureFailed(.other(...))`）を返す手書きスタブ
@@ -311,7 +314,7 @@ protocol OverlayPresenting {
 | ライブラリ                                     | バージョン制約   | 用途                                               |
 | ---------------------------------------------- | ---------------- | -------------------------------------------------- |
 | `modelcontextprotocol/swift-sdk`               | `from: "0.11.0"` | MCP stdio サーバー実装                             |
-| ScreenCaptureKit（Apple 標準）                 | macOS 14+        | ピッカー・キャプチャ                               |
+| ScreenCaptureKit（Apple 標準）                 | macOS 15.2+（`Package.swift` は `.v15` を宣言。表示名取得のみ `#available(macOS 15.2, *)` でガード） | ピッカー・キャプチャ                               |
 | AppKit（Apple 標準）                           | -                | オーバーレイウィンドウ、`NSApplication` ランループ |
 | ImageIO / UniformTypeIdentifiers（Apple 標準） | -                | PNG エンコード                                     |
 

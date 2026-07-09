@@ -6,7 +6,7 @@ struct SelectTargetUseCase {
         switch await contentPicker.present() {
         case .selected(let target, let handle):
             state.select(target, handle: handle)
-            overlayPresenter.show(for: target, handle: handle)
+            await overlayPresenter.show(for: target, handle: handle)
             return "Selected: \(target.displayName) (\(target.kind))"
         case .cancelled:
             return "Selection cancelled. The previous target (if any) is unchanged."

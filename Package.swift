@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ScreenCaptureMCP",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.11.0")
     ],

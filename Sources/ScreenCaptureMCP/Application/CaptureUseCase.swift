@@ -23,11 +23,11 @@ struct CaptureUseCase {
     private func captureAndRespond(
         target: CaptureTarget, handle: any CaptureHandle, state: inout SelectionState, allowFallback: Bool
     ) async -> CaptureUseCaseResult {
-        overlayPresenter.hide()
+        await overlayPresenter.hide()
 
         switch await screenCapturer.capture(handle) {
         case .captured(let capture):
-            overlayPresenter.show(for: target, handle: handle)
+            await overlayPresenter.show(for: target, handle: handle)
             return .image(capture.imageData, mimeType: capture.mimeType)
         case .targetUnavailable:
             state.clear()
@@ -36,7 +36,7 @@ struct CaptureUseCase {
             }
             return await selectThenCapture(state: &state)
         case .captureFailed(let reason):
-            overlayPresenter.show(for: target, handle: handle)
+            await overlayPresenter.show(for: target, handle: handle)
             switch reason {
             case .permissionDenied:
                 return .message(
