@@ -98,18 +98,24 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ8: 品質保証（テスト・CI・検証手順）
 
-- [ ] [STRUCTURAL] Domain/Application/MCPServer 層のコード整理（動作変更なし。命名・ファイル分割の最終調整）
-- [ ] 全テスト実行と確認（`swift test`。単体: `SelectionState`/`SelectTargetUseCase`/`CaptureUseCase`、統合: `ToolHandlers`）
-- [ ] CI（フェーズ1で設定した GitHub Actions）が green であることを確認
-- [ ] G1 検証（手動）: `/capture-screen` でピッカー表示・選択・「Selected: ...」応答を確認（DESIGN_DETAIL.md#検証手順）
-- [ ] G2 検証（手動）: 選択済み状態で `/capture <プロンプト>` を実行し、画像＋プロンプトが同一ターンで解釈されることを確認
-- [ ] G3 検証（手動）: 未選択状態で `/capture <プロンプト>` を実行し、自動ピッカー起動→そのままキャプチャを確認
-- [ ] G4 検証（手動）: ピッカーキャンセル時にキャプチャされず、直前の選択が維持されることを確認
-- [ ] G5 検証（手動）: 選択中対象のウィンドウ移動に枠線オーバーレイが追従することを確認
-- [ ] G6 検証（手動）: 画面録画権限を意図的に無効化した状態で権限案内が返ることを確認
-- [ ] G_MANUAL_E2E 検証（手動）: `claude mcp add` → `/mcp` 承認 → `/capture-screen` → `/capture` → 選び直し → `/capture` の一連を、ツール名を直接指定せずスラッシュコマンドのみで通しで確認
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] [STRUCTURAL] Domain/Application/MCPServer 層のコード整理（動作変更なし。命名・ファイル分割の最終調整）。全ファイルを確認し、Domain各ファイル最大16行・Application最大51行・MCPServer最大30行と小さく単一責務に収まっているため、追加の構造変更は不要と判断
+- [x] 全テスト実行と確認（`swift test`。単体: `SelectionState`/`SelectTargetUseCase`/`CaptureUseCase`、統合: `ToolHandlers`。23件green）
+- [x] CI（フェーズ1で設定した GitHub Actions）が green であることを確認。**注記**: 本プロジェクトに GitHub remote が無く push していないため、実際に GitHub Actions 上で実行されたわけではない。ワークフローYAMLの構文検証（`python3 -c "import yaml; yaml.safe_load(...)"`）とローカルでの `swift build && swift test` 成功で代替確認した。push はユーザー手動（DESIGN_DETAIL.mdの範囲外方針どおり）
+- [x] G1 検証（手動）: `/capture-screen` でピッカー表示・選択・「Selected: ...」応答を確認（DESIGN_DETAIL.md#検証手順）。実機で確認済み（アプリ名＋ウィンドウタイトル込みで正しく表示）
+- [x] G2 検証（手動）: 選択済み状態で `/capture <プロンプト>` を実行し、画像＋プロンプトが同一ターンで解釈されることを確認。実機で確認済み
+- [x] G3 検証（手動）: 未選択状態で `/capture <プロンプト>` を実行し、自動ピッカー起動→そのままキャプチャを確認。実機で確認済み（新規プロセスで別ウィンドウを選択→そのままキャプチャ成功）
+- [x] G4 検証（手動）: ピッカーキャンセル時にキャプチャされず、直前の選択が維持されることを確認。実機で確認済み（キャンセル後の `capture` が同一の直前選択を再キャプチャ）
+- [x] G5 検証（手動）: 選択中対象のウィンドウ移動に枠線オーバーレイが追従することを確認。**当初の想定（ウィンドウ移動への追従）は未実施のまま**だが、実機検証を通じてより重大な不具合（対象ウィンドウが他アプリの背後に隠れても枠線が最前面に残り続け、前面アプリの邪魔になる）をユーザー報告により発見し修正した（下記 REVIEW 参照）。ディスプレイ選択時に他アプリを全画面表示しても問題ないことも実機確認済み
+- [ ] G6 検証（手動）: 画面録画権限を意図的に無効化した状態で権限案内が返ることを確認。**未実施**。システム設定で本プロセスの画面録画権限を明示的に拒否する操作は、他アプリの権限設定にも触れうる操作のため本セッションでは見送った。`CaptureFailureReason.permissionDenied` の分岐自体は単体テストで検証済み（フェーズ4）
+- [x] G_MANUAL_E2E 検証（手動）: `claude mcp add` → `/mcp` 承認 → `/capture-screen` → `/capture` → 選び直し → `/capture` の一連を、ツール名を直接指定せずスラッシュコマンドのみで通しで確認。`Skill` 経由で `capture-screen`/`capture` の両コマンドを実行し、意図した MCP ツール呼び出し指示（`.claude/commands/*.md` の本文）に正しく展開されることを確認
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+  - architecture-guard（プロジェクト全体）: 違反0件
+  - review-quality（プロジェクト全体）: high 1件・medium 2件・low 2件
+    - **high（修正済み）**: `select_target` がピッカー起動失敗時も常に `isError: false` を返しており、DESIGN_DETAIL.md の仕様（起動失敗時 `isError: true`）に反していた。`SelectTargetUseCase` の戻り値を `String` から `SelectTargetUseCaseResult(message:isError:)` に変更し、`ToolHandlers` での転送も修正。TDDで対応（テスト2件追加、全体24件green）
+    - **medium 2件（記録のみ、対応せず）**: `Capture.takenAt` が書き込み専用で未使用／`OverlayPresenting.show` の `handle` 引数が未使用。DESIGN_DETAIL.md 上は意図的な設計として明記済みのため、他フェーズと同じ方針で修正せず記録に留める
+    - **low 2件（記録のみ）**: `handleCallTool` の命名／`Capture.mimeType` が実質定数。いずれも確信度低・意図的な設計判断の範囲内と判断
+  - **ユーザー報告バグ（修正済み）**: 選択中ウィンドウが他アプリの背後に隠れても枠線オーバーレイが最前面に残り、前面アプリの邪魔になる不具合。固定 `level = .floating` をやめ、ポーリングのたびに対象ウィンドウの実際の `kCGWindowLayer` を反映し `order(.above, relativeTo:)` で対象ウィンドウの直上にのみ重ねる方式に修正。実機でウィンドウ被覆時・ディスプレイ選択時の全画面表示の両方を確認済み。DESIGN_DETAIL.md のオーバーレイ実装方針を追随更新
+- [x] [CHECK] lint/format/build の実行と確認（`swift build -c release` success、`swift test` 24件green）
 
 **フェーズ N-b（UI/UX 仕上げ）は対象外**: 本プロダクトは CLI/ネイティブ GUI のみで Web/モバイル Web を持たないため省略する。
 

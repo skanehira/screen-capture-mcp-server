@@ -24,7 +24,12 @@ final class SelectionOverlayWindow: OverlayPresenting, @unchecked Sendable {
         window = overlayWindow
 
         updateFrame(for: target)
-        overlayWindow.orderFrontRegardless()
+        if target.kind == .display {
+            // Displays have no window to order relative to, so the border simply stays
+            // above normal-level windows on that screen.
+            overlayWindow.level = .floating
+            overlayWindow.orderFrontRegardless()
+        }
 
         timer?.invalidate()
         timer = nil
@@ -56,22 +61,31 @@ final class SelectionOverlayWindow: OverlayPresenting, @unchecked Sendable {
         case .window:
             guard let windowID = CGWindowID(target.osIdentifier),
                 let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
-                let bounds = info.first?[kCGWindowBounds as String] as? [String: CGFloat],
-                let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"]
+                let windowInfo = info.first,
+                let bounds = windowInfo[kCGWindowBounds as String] as? [String: CGFloat],
+                let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"],
+                let layer = windowInfo[kCGWindowLayer as String] as? Int
             else {
+                // The tracked window can no longer be resolved (closed, or temporarily not
+                // reported by the window server) — hide rather than leave a stale border on screen.
+                window.orderOut(nil)
                 return
             }
             // CGWindowListCopyWindowInfo reports Y from the top of the screen; NSWindow frames are
             // measured from the bottom, so the Y coordinate must be flipped against the main screen height.
             let screenHeight = NSScreen.main?.frame.height ?? 0
             window.setFrame(CGRect(x: x, y: screenHeight - y - height, width: width, height: height), display: true)
+            // Match the tracked window's own level and order directly above it (instead of a
+            // fixed floating level) so the border is correctly covered when another app's
+            // window is placed above the tracked window, rather than always staying on top.
+            window.level = NSWindow.Level(rawValue: layer)
+            window.order(.above, relativeTo: Int(windowID))
         }
     }
 
     private static func makeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
-        window.level = .floating
         window.ignoresMouseEvents = true
         window.isOpaque = false
         window.backgroundColor = .clear

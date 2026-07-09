@@ -8,8 +8,9 @@ struct ToolHandlers {
     func handleCallTool(name: String, state: inout SelectionState) async -> CallTool.Result {
         switch name {
         case "select_target":
-            let message = await selectTargetUseCase.execute(state: &state)
-            return CallTool.Result(content: [.text(text: message, annotations: nil, _meta: nil)], isError: false)
+            let result = await selectTargetUseCase.execute(state: &state)
+            return CallTool.Result(
+                content: [.text(text: result.message, annotations: nil, _meta: nil)], isError: result.isError)
         case "capture":
             switch await captureUseCase.execute(state: &state) {
             case .image(let data, let mimeType):

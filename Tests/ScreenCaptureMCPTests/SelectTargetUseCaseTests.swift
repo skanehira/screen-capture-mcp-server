@@ -10,11 +10,11 @@ import Testing
     var state = SelectionState()
     let useCase = SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay)
 
-    let message = await useCase.execute(state: &state)
+    let result = await useCase.execute(state: &state)
 
     #expect(state.currentTarget == target)
     #expect(overlay.shownTargets == [target])
-    #expect(message == "Selected: Terminal (window)")
+    #expect(result == SelectTargetUseCaseResult(message: "Selected: Terminal (window)", isError: false))
 }
 
 @Test func selectTargetUseCaseLeavesStateUnchangedWhenCancelled() async {
@@ -24,11 +24,14 @@ import Testing
     var state = SelectionState()
     let useCase = SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay)
 
-    let message = await useCase.execute(state: &state)
+    let result = await useCase.execute(state: &state)
 
     #expect(state.currentTarget == nil)
     #expect(overlay.shownTargets.isEmpty)
-    #expect(message == "Selection cancelled. The previous target (if any) is unchanged.")
+    #expect(
+        result
+            == SelectTargetUseCaseResult(
+                message: "Selection cancelled. The previous target (if any) is unchanged.", isError: false))
 }
 
 @Test func selectTargetUseCaseKeepsPreviousSelectionWhenCancelledAfterAlreadySelected() async {
@@ -45,15 +48,17 @@ import Testing
     #expect(state.currentTarget == existing)
 }
 
-@Test func selectTargetUseCaseReturnsErrorMessageWhenPickerFails() async {
+@Test func selectTargetUseCaseReturnsErrorWhenPickerFails() async {
     let picker = FakeContentPicker()
     picker.outcomeToReturn = .failed(DummyError())
     let overlay = FakeOverlayPresenter()
     var state = SelectionState()
     let useCase = SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay)
 
-    let message = await useCase.execute(state: &state)
+    let result = await useCase.execute(state: &state)
 
     #expect(state.currentTarget == nil)
-    #expect(message == "Failed to present the picker: picker unavailable")
+    #expect(
+        result
+            == SelectTargetUseCaseResult(message: "Failed to present the picker: picker unavailable", isError: true))
 }

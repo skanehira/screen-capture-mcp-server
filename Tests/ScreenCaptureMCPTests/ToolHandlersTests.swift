@@ -45,6 +45,26 @@ import Testing
     #expect(result.isError == false)
 }
 
+@Test func toolHandlersReturnsErrorWhenSelectTargetPickerFails() async {
+    let picker = FakeContentPicker()
+    picker.outcomeToReturn = .failed(DummyError())
+    let overlay = FakeOverlayPresenter()
+    let capturer = FakeScreenCapturer()
+    let handlers = ToolHandlers(
+        selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay)
+    )
+    var state = SelectionState()
+
+    let result = await handlers.handleCallTool(name: "select_target", state: &state)
+
+    #expect(
+        result.content == [
+            .text(text: "Failed to present the picker: picker unavailable", annotations: nil, _meta: nil)
+        ])
+    #expect(result.isError == true)
+}
+
 @Test func toolHandlersReturnsErrorForUnknownToolName() async {
     let picker = FakeContentPicker()
     let overlay = FakeOverlayPresenter()

@@ -357,9 +357,10 @@ Tests/
 
 ### オーバーレイの実装方針（U-5、追加の設計判断）
 
-- ウィンドウ選択時: `SelectionOverlayWindow` は `.borderless` スタイル、`level = .floating`、`ignoresMouseEvents = true`、`isOpaque = false` の `NSWindow`。対象ウィンドウの現在位置を `Timer`（300ms 間隔）でポーリングして追従させる（Accessibility API による購読は MVP では採用しない。実装コストと必要性のバランスから、まずはポーリングで十分と判断）
-- ディスプレイ選択時: 対象ディスプレイの静的な `frame` に一致させるのみ（ディスプレイは動かないためポーリング不要）
-- キャプチャ直前に `orderOut(nil)` で非表示、キャプチャ完了後に `orderFrontRegardless()` で再表示（フォーカスは奪わない）
+- ウィンドウ選択時: `SelectionOverlayWindow` は `.borderless` スタイル、`ignoresMouseEvents = true`、`isOpaque = false` の `NSWindow`。対象ウィンドウの現在位置を `Timer`（300ms 間隔）でポーリングして追従させる（Accessibility API による購読は MVP では採用しない。実装コストと必要性のバランスから、まずはポーリングで十分と判断）
+- **ウィンドウ選択時の重なり順**（実機検証で判明した補正）: 当初 `level = .floating` で常に最前面に固定していたが、これだと対象ウィンドウが他アプリの背後に隠れても枠線だけが前面に残り続け、前面のアプリの邪魔になる実害を実機確認で発見した。ポーリングのたびに `CGWindowListCopyWindowInfo` から対象ウィンドウの実際の `kCGWindowLayer` を取得して `window.level` に反映し、`window.order(.above, relativeTo: <対象ウィンドウID>)` で対象ウィンドウの直上にのみ重ねる方式に修正。これにより対象ウィンドウが他アプリの背後に回ったときは枠線も一緒に隠れる。対象ウィンドウが解決できなくなった場合（閉じられた等）は `orderOut(nil)` で非表示にする
+- ディスプレイ選択時: 対象ディスプレイの静的な `frame` に一致させ、`level = .floating` のまま `orderFrontRegardless()` で最前面に表示する（対象がディスプレイ全体のため、重ねる相手となる特定のウィンドウが存在しない）。実機で全画面表示中のアプリがあっても問題ないことを確認済み
+- キャプチャ直前に `orderOut(nil)` で非表示、キャプチャ完了後に `orderFrontRegardless()`（ディスプレイ選択時）または次回のポーリングでの再 `order(.above, relativeTo:)`（ウィンドウ選択時）で再表示（フォーカスは奪わない）
 
 ## 検証手順
 
