@@ -52,7 +52,7 @@ import Testing
 
     #expect(capturer.captureCallCount == 0)
     #expect(state.isSelected == false)
-    #expect(result == .message("No target selected; capture skipped."))
+    #expect(result == .message("No target selected; capture skipped.", isError: false))
 }
 
 @Test func captureUseCaseFallsBackToPickerOnceWhenTargetUnavailableThenCapturesNewTarget() async {
@@ -96,7 +96,7 @@ import Testing
     #expect(picker.presentCallCount == 1)
     #expect(capturer.captureCallCount == 1)
     #expect(state.isSelected == false)
-    #expect(result == .message("No target selected; capture skipped."))
+    #expect(result == .message("No target selected; capture skipped.", isError: false))
 }
 
 @Test func captureUseCaseReturnsPermissionGuidanceWhenCaptureFailsWithPermissionDenied() async {
@@ -115,7 +115,8 @@ import Testing
     #expect(
         result
             == .message(
-                "Screen Recording permission is required. Grant it in System Settings > Privacy & Security > Screen Recording, then restart the MCP server."
+                "Screen Recording permission is required. Grant it in System Settings > Privacy & Security > Screen Recording, then restart the MCP server.",
+                isError: true
             ))
 }
 
@@ -132,5 +133,5 @@ import Testing
     let result = await useCase.execute(state: &state)
 
     #expect(overlay.shownTargets == [target])
-    #expect(result == .message("Capture failed: picker unavailable"))
+    #expect(result == .message("Capture failed: picker unavailable", isError: true))
 }
