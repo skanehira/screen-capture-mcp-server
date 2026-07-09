@@ -12,7 +12,8 @@ import Testing
     let capturer = FakeScreenCapturer()
     let handlers = ToolHandlers(
         selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
-        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay)
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay),
+        endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlay)
     )
     var state = SelectionState()
 
@@ -33,7 +34,8 @@ import Testing
     capturer.outcomeToReturn = .captured(Capture(imageData: imageData, mimeType: "image/png", takenAt: Date()))
     let handlers = ToolHandlers(
         selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
-        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay)
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay),
+        endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlay)
     )
 
     let result = await handlers.handleCallTool(name: "capture", state: &state)
@@ -52,7 +54,8 @@ import Testing
     let capturer = FakeScreenCapturer()
     let handlers = ToolHandlers(
         selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
-        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay)
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay),
+        endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlay)
     )
     var state = SelectionState()
 
@@ -65,13 +68,40 @@ import Testing
     #expect(result.isError == true)
 }
 
+@Test func toolHandlersRoutesEndCaptureToEndCaptureUseCase() async {
+    let target = CaptureTarget(osIdentifier: "1", kind: .window, displayName: "Terminal")
+    var state = SelectionState()
+    state.select(target, handle: FakeCaptureHandle())
+    let picker = FakeContentPicker()
+    let overlay = FakeOverlayPresenter()
+    let capturer = FakeScreenCapturer()
+    let handlers = ToolHandlers(
+        selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay),
+        endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlay)
+    )
+
+    let result = await handlers.handleCallTool(name: "end_capture", state: &state)
+
+    #expect(state.isSelected == false)
+    #expect(overlay.dismissCallCount == 1)
+    #expect(
+        result.content == [
+            .text(
+                text: "Capture session ended. Selection cleared and overlay dismissed.", annotations: nil,
+                _meta: nil)
+        ])
+    #expect(result.isError == false)
+}
+
 @Test func toolHandlersReturnsErrorForUnknownToolName() async {
     let picker = FakeContentPicker()
     let overlay = FakeOverlayPresenter()
     let capturer = FakeScreenCapturer()
     let handlers = ToolHandlers(
         selectTargetUseCase: SelectTargetUseCase(contentPicker: picker, overlayPresenter: overlay),
-        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay)
+        captureUseCase: CaptureUseCase(contentPicker: picker, screenCapturer: capturer, overlayPresenter: overlay),
+        endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlay)
     )
     var state = SelectionState()
 

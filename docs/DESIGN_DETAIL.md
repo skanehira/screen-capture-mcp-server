@@ -13,12 +13,13 @@
 
 ### MCP ツール一覧
 
-| ツール名        | 対応コマンド            | 入力                   | 出力                                                                         |
+| ツール名        | 対応するスキル呼び出し            | 入力                   | 出力                                                                         |
 | --------------- | ----------------------- | ---------------------- | ---------------------------------------------------------------------------- |
-| `select_target` | `/capture-screen`       | なし（空オブジェクト） | `text` content（選択結果メッセージ）                                         |
+| `select_target` | `/capture switch`       | なし（空オブジェクト） | `text` content（選択結果メッセージ）                                         |
 | `capture`       | `/capture <プロンプト>` | なし（空オブジェクト） | `image` content（成功時）または `text` content（未選択のまま終了・エラー時） |
+| `end_capture`   | `/capture exit`         | なし（空オブジェクト） | `text` content（終了結果メッセージ、常に `isError: false`）                  |
 
-プロンプト文字列自体はツール引数として渡さない。スラッシュコマンド定義側で `$ARGUMENTS` としてユーザー発話に残し、モデルが画像とプロンプトを同一ターンで解釈する（下記スラッシュコマンド定義を参照）。ツールを空入力にすることで、スキーマの互換性維持が容易になる。
+プロンプト文字列自体はツール引数として渡さない。スキル定義側で `$ARGUMENTS` としてユーザー発話に残し、モデルが画像とプロンプトを同一ターンで解釈する（下記スキル定義を参照）。ツールを空入力にすることで、スキーマの互換性維持が容易になる。
 
 ### `select_target` ツール仕様
 
@@ -51,28 +52,48 @@
 - 選択中の対象が消失（ウィンドウが閉じられていた）→ 自動再ピッカー → 再度キャンセル: 上記と同じ文言
 - キャプチャ失敗（権限不足等）: `[.text(<PermissionGuidance のメッセージ>)]`, `isError: true`
 
-### スラッシュコマンド定義
+### `end_capture` ツール仕様
 
-Claude Code のプロジェクトスコープ・カスタムスラッシュコマンド（`.claude/commands/`）として2ファイルを配置する。**この2ファイルが `/capture-screen` `/capture` という利用イメージと MCP ツール呼び出しを繋ぐ、唯一の導線**である（仕様書に明示がなかったため、ここで設計判断として明記する）。
-
-`.claude/commands/capture-screen.md`:
-```markdown
----
-description: Select the capture target (window or display) via the native picker
----
-Call the `select_target` tool from the screen-capture-mcp-server MCP server now, then report the selection result to the user in one short sentence. Do not ask clarifying questions first.
+```json
+{
+  "name": "end_capture",
+  "description": "End the capture session: clear the current selection and dismiss the overlay.",
+  "inputSchema": { "type": "object", "properties": {} }
+}
 ```
 
-`.claude/commands/capture.md`:
+キャプチャセッションを終了する。`SelectionState.clear()` で選択解除し、`OverlayPresenting.dismiss()`（一時的な `hide()` とは異なり、追従用 `Timer` の停止も含めて完全にリソースを畳む）でオーバーレイを撤去する。**冪等**: すでに未選択の状態で呼んでも `dismiss()` は実行し、エラーにはしない。
+
+**戻り値（`CallTool.Result.content`）**:
+- 選択済みだった場合: `[.text("Capture session ended. Selection cleared and overlay dismissed.")]`, `isError: false`
+- 元々未選択だった場合: `[.text("No target was selected. Overlay dismissed.")]`, `isError: false`
+
+### スキル定義
+
+Claude Code のプロジェクトスコープ・スキル（`.claude/skills/capture/SKILL.md`）として1ファイルを配置する。**このファイルが `/capture <プロンプト>` / `/capture switch` / `/capture exit` という利用イメージと3つの MCP ツール呼び出しを繋ぐ、唯一の導線**である（仕様書に明示がなかったため、ここで設計判断として明記する）。
+
+当初はコマンド（`.claude/commands/capture.md` + `capture-screen.md` の2ファイル）として実装したが、`capture` 単一スキルに統合し、`$ARGUMENTS` の最初の単語で分岐する体系に変更した（`~/.claude/skills/utility-create-skill/SKILL.md` に実例がある「最初の単語をキーとして扱う」パターンを踏襲）。
+
+`.claude/skills/capture/SKILL.md`:
 ```markdown
 ---
-description: Capture the selected target and answer using the image
-argument-hint: <prompt>
+name: capture
+description: 選択中の画面/ウィンドウをキャプチャしてプロンプトと一緒に送る。「capture switch」で対象を選び直し、「capture exit」でキャプチャセッションを終了する。
+argument-hint: <prompt> | switch | exit
+allowed-tools: mcp__screen-capture__capture, mcp__screen-capture__select_target, mcp__screen-capture__end_capture
 ---
-Call the `capture` tool from the screen-capture-mcp-server MCP server now.
 
-- If it returns an image, use that image as context to answer the request below.
-- If it returns a text message instead (no target selected, cancelled, or an error), relay that message to the user as-is and stop.
+## 引数の解析
+
+`$ARGUMENTS` の最初の単語で分岐する:
+
+- 最初の単語が `switch` の場合: `select_target` ツールを呼び、選択結果を短く1文で報告する
+- 最初の単語が `exit` の場合: `end_capture` ツールを呼び、返ってきたメッセージをそのまま伝える
+- それ以外の場合: `$ARGUMENTS` 全体をプロンプトとして扱い、`capture` ツールを呼ぶ
+  - 画像が返れば、その画像を使って以下のリクエストに答える
+  - テキストメッセージが返った場合はそのまま伝えて終了する
+
+注意: `switch`/`exit` という単語で始まるプロンプトはそれぞれ選択やり直し/セッション終了として扱われてしまう。
 
 $ARGUMENTS
 ```
@@ -248,6 +269,29 @@ sequenceDiagram
     end
 ```
 
+### フロー C: `end_capture`
+
+```mermaid
+sequenceDiagram
+    participant CC as Claude Code
+    participant MCP as MCP Server層
+    participant UC as EndCaptureUseCase
+    participant State as SelectionState
+    participant Overlay as SelectionOverlayWindow
+
+    CC->>MCP: tools/call end_capture
+    MCP->>UC: execute()
+    UC->>State: isSelected を確認
+    UC->>State: clear()
+    UC->>Overlay: dismiss()（Timer停止・ウィンドウ破棄）
+    alt 選択済みだった
+        UC-->>MCP: "Capture session ended. Selection cleared and overlay dismissed."
+    else 元々未選択だった（冪等）
+        UC-->>MCP: "No target was selected. Overlay dismissed."
+    end
+    MCP-->>CC: CallTool.Result(text, isError: false)
+```
+
 ## エラー戦略（具体）
 
 | エラー分類                                                      | 検出箇所                                             | 回復可能性                             | 処理                                                                                                                                                                                               |
@@ -279,10 +323,15 @@ protocol ScreenCapturing {
 protocol OverlayPresenting {
     func show(for target: CaptureTarget, handle: any CaptureHandle) async
     func hide() async
+    func dismiss() async
 }
 ```
 
-`OverlayPresenting` の2メソッドは `async`（実装中に判明した補正、P2）。AppKit の `NSWindow` 操作はメインスレッドで完了させる必要があり、特に `hide()` は「キャプチャ実行前に確実に非表示が完了している」ことを呼び出し側が `await` できないと、撮影に枠線が写り込む競合状態を防げない。
+`OverlayPresenting` のメソッドは全て `async`（`hide`/`show` は実装中に判明した補正、P2）。AppKit の `NSWindow` 操作はメインスレッドで完了させる必要があり、特に `hide()` は「キャプチャ実行前に確実に非表示が完了している」ことを呼び出し側が `await` できないと、撮影に枠線が写り込む競合状態を防げない。
+
+**`hide()` と `dismiss()` の使い分け**（`capture` スキルへの統合時に追加）:
+- `hide()`: キャプチャ直前の**一時的な**非表示。ウィンドウ追従用の `Timer` は動き続け、直後の `show()` で復帰する前提（`CaptureUseCase` のフローが依存）
+- `dismiss()`: `end_capture`（`/capture exit`）専用。`Timer` を `invalidate()` し、ウィンドウを破棄し、追従対象をクリアする**完全な終了処理**。`hide()` を転用すると `Timer` が動き続けたままになり、次のポーリングで `order(.above, relativeTo:)` によって非表示にしたはずのウィンドウが再出現するリスクがあったため、別メソッドとして新設した
 
 - `FakeContentPicker`: あらかじめ設定した `PickerOutcome`（`.selected` / `.cancelled` / `.failed`）を返す手書きスタブ
 - `FakeScreenCapturer`: あらかじめ設定した `CaptureOutcome`（`.captured(Data)` / `.targetUnavailable` / `.captureFailed(.permissionDenied)` / `.captureFailed(.other(...))`）を返す手書きスタブ
@@ -307,7 +356,7 @@ protocol OverlayPresenting {
 ### 採用パターン
 
 - **Ports & Adapters（ヘキサゴナル）**: Domain 層が `ContentPicking` / `ScreenCapturing` / `OverlayPresenting` の3ポート（プロトコル）を定義し、Infrastructure 層がそれぞれ ScreenCaptureKit / AppKit 実装（アダプタ）を提供する
-- **UseCase**: `SelectTargetUseCase` / `CaptureUseCase` が Application 層で手順を組み立てる。MCP Server 層のハンドラは UseCase を呼ぶだけの薄いアダプタに徹する
+- **UseCase**: `SelectTargetUseCase` / `CaptureUseCase` / `EndCaptureUseCase` が Application 層で手順を組み立てる。MCP Server 層のハンドラは UseCase を呼ぶだけの薄いアダプタに徹する
 
 ### 使用ライブラリ
 
@@ -325,11 +374,12 @@ Sources/
   ScreenCaptureMCP/
     main.swift                         # NSApplication 起動 + MCP サーバー起動のブートストラップ
     MCPServer/
-      ToolDefinitions.swift            # select_target / capture の Tool 定義
+      ToolDefinitions.swift            # select_target / capture / end_capture の Tool 定義
       ToolHandlers.swift               # CallTool ハンドラ（UseCase への委譲のみ）
     Application/
       SelectTargetUseCase.swift
       CaptureUseCase.swift
+      EndCaptureUseCase.swift
     Domain/
       SelectionState.swift
       CaptureTarget.swift
@@ -349,6 +399,7 @@ Tests/
     SelectionStateTests.swift
     SelectTargetUseCaseTests.swift
     CaptureUseCaseTests.swift
+    EndCaptureUseCaseTests.swift
     Fakes/
       FakeContentPicker.swift
       FakeScreenCapturer.swift
@@ -364,13 +415,14 @@ Tests/
 
 ## 検証手順
 
-- G1 検証（手動）: Claude Code セッションで `/capture-screen` を実行 → ネイティブピッカーが表示されることを目視確認 → ウィンドウまたはディスプレイを選択 → 「Selected: ...」という趣旨のレスポンスが返ることを確認
+- G1 検証（手動）: Claude Code セッションで `/capture switch` を実行 → ネイティブピッカーが表示されることを目視確認 → ウィンドウまたはディスプレイを選択 → 「Selected: ...」という趣旨のレスポンスが返ることを確認
 - G2 検証（手動）: G1 実行後、`/capture このウィンドウに何が表示されているか教えて` のように実行 → 選択対象の画像が同一ターンに表示され、モデルがその画像の内容を踏まえた応答をすることを確認
 - G3 検証（手動）: MCP サーバーを再起動して未選択状態に戻し、`/capture 何が見える？` を実行 → 自動でピッカーが表示される → 選択 → そのままキャプチャ結果が返ることを確認
-- G4 検証（手動）: `/capture-screen` を実行してピッカーをキャンセル → 「キャンセルされた」旨のテキストが返り、直前の選択が変わっていないことを `/capture` の結果画像で確認
-- G5 検証（手動）: `/capture-screen` で対象を選択後、対象ウィンドウを画面上で移動 → 枠線オーバーレイが追従することを目視確認
+- G4 検証（手動）: `/capture switch` を実行してピッカーをキャンセル → 「キャンセルされた」旨のテキストが返り、直前の選択が変わっていないことを `/capture` の結果画像で確認
+- G5 検証（手動）: `/capture switch` で対象を選択後、対象ウィンドウを画面上で移動 → 枠線オーバーレイが追従することを目視確認
 - G6 検証（手動）: システム設定で本サーバーの画面録画権限を明示的に無効化した状態で `/capture` を実行 → 権限案内のテキストが返ることを確認（PoC の結果、通常は許可不要な経路のため、この検証は権限を意図的に拒否した場合のみ発生する）
-- G_MANUAL_E2E 検証（手動）: 新規の Claude Code セッションで、`select_target` / `capture` ツール名を一切直接指定せず、`/capture-screen` → `/capture <プロンプト>` → 対象を切り替えて `/capture-screen` → `/capture <プロンプト>` の順に操作し、すべてスラッシュコマンド経由のみで一連の体験が成立することを確認する（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で用いた `claude mcp add` → `/mcp` 承認 → 実ツール呼び出し、という手法をそのまま踏襲する）
+- G7 検証（手動）: `/capture switch` で対象を選択後、`/capture exit` を実行 → 終了メッセージが返り、オーバーレイが非表示になることを確認 → 続けて `/capture 何が見える？` を実行 → 自動でピッカーが起動し正常にキャプチャできることを確認（`dismiss()` 後の再 `show()` の回帰確認）
+- G_MANUAL_E2E 検証（手動）: 新規の Claude Code セッションで、`select_target` / `capture` / `end_capture` ツール名を一切直接指定せず、`/capture switch` → `/capture <プロンプト>` → `/capture exit` → `/capture <プロンプト>`（自動ピッカー）の順に操作し、すべて `capture` スキル経由のみで一連の体験が成立することを確認する（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で用いた `claude mcp add` → `/mcp` 承認 → 実ツール呼び出し、という手法をそのまま踏襲する）
 
 実行コマンド:
 ```bash

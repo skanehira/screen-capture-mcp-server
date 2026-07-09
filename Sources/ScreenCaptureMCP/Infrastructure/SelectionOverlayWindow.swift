@@ -17,6 +17,16 @@ final class SelectionOverlayWindow: OverlayPresenting, @unchecked Sendable {
         }
     }
 
+    func dismiss() async {
+        await MainActor.run {
+            self.timer?.invalidate()
+            self.timer = nil
+            self.window?.orderOut(nil)
+            self.window = nil
+            self.trackedTarget = nil
+        }
+    }
+
     @MainActor
     private func showOnMain(for target: CaptureTarget) {
         trackedTarget = target

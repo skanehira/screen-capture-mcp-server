@@ -21,7 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     contentPicker: contentPicker,
                     screenCapturer: ScreenCaptureAdapter(),
                     overlayPresenter: overlayPresenter
-                )
+                ),
+                endCaptureUseCase: EndCaptureUseCase(overlayPresenter: overlayPresenter)
             )
 
             let server = Server(

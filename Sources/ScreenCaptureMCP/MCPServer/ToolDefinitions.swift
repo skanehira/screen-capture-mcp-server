@@ -14,5 +14,11 @@ enum ToolDefinitions {
         inputSchema: .object(["type": .string("object"), "properties": .object([:])])
     )
 
-    static let all: [Tool] = [selectTarget, capture]
+    static let endCapture = Tool(
+        name: "end_capture",
+        description: "End the capture session: clear the current selection and dismiss the overlay.",
+        inputSchema: .object(["type": .string("object"), "properties": .object([:])])
+    )
+
+    static let all: [Tool] = [selectTarget, capture, endCapture]
 }

@@ -48,6 +48,7 @@ classDiagram
         <<Domain Service>>
         +show(target: CaptureTarget) void
         +hide() void
+        +dismiss() void
     }
 
     class PermissionGuidance {
@@ -71,6 +72,7 @@ classDiagram
 | `TargetBecameUnavailable` | 選択中の対象（ウィンドウ）が閉じられた状態でキャプチャを試みた | `SelectionState.currentTarget` が `nil` に戻り、`ContentPicker` の自動提示（`TargetSelected` または `SelectionCancelled` へ）に繋がる |
 | `CaptureCompleted`        | `Capture` の取得に成功した                                     | 画像データが MCP tool result として返る                                                                                               |
 | `CaptureFailed`           | 画面録画権限不足などでキャプチャに失敗した                     | `PermissionGuidance` が返る                                                                                                           |
+| `CaptureSessionEnded`     | ユーザーがキャプチャセッションの終了を要求した（`/capture exit`） | `SelectionState.currentTarget` が `nil` に戻り、`SelectionOverlay` が完全に撤去（`dismiss`）される。未選択の状態で発生しても冪等に成功する。`TargetBecameUnavailable`（対象消失によるシステム起因のクリア）とは異なり、ユーザー起因である点で区別する |
 
 ## 状態遷移（SelectionState）
 
@@ -82,6 +84,8 @@ stateDiagram-v2
     選択済み --> 未選択: TargetBecameUnavailable
     未選択 --> 未選択: SelectionCancelled
     選択済み --> 選択済み: SelectionCancelled（維持）
+    選択済み --> 未選択: CaptureSessionEnded
+    未選択 --> 未選択: CaptureSessionEnded（冪等）
 ```
 
 ## モデリング上の判断
@@ -90,4 +94,4 @@ stateDiagram-v2
 - **`CaptureTarget` と `Capture` は値オブジェクト**。前者は OS 識別子込みの属性の組み合わせで等価性を判断でき不変、後者は撮影のたびに生成される使い捨ての不変値であり、どちらも独自のライフサイクル管理は不要
 - **`ContentPicker` と `SelectionOverlay` はドメインサービス**。外部システム（OS の picker UI / WindowServer）との連携そのものがドメインロジックの一部であり、特定のエンティティ・値オブジェクトの責務には収まらないため
 - **永続化・履歴管理は行わない**。ユーザーストーリーの Won't 項目（動画・連続キャプチャ）とも整合し、`Capture` を保存するリポジトリは設けない
-- **`ToolInvocation`（ツール呼び出し）はクラス図に含めない**。用語集には存在するが、`/capture-screen` `/capture` という MCP ツール呼び出し自体はアプリケーション層（外部からドメインを起動する入力）の概念であり、`SelectionState` 集約が内部に保持すべき状態・振る舞いではないため
+- **`ToolInvocation`（ツール呼び出し）はクラス図に含めない**。用語集には存在するが、`capture` スキル経由の MCP ツール呼び出し自体はアプリケーション層（外部からドメインを起動する入力）の概念であり、`SelectionState` 集約が内部に保持すべき状態・振る舞いではないため

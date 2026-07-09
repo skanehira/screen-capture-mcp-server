@@ -119,6 +119,27 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 **フェーズ N-b（UI/UX 仕上げ）は対象外**: 本プロダクトは CLI/ネイティブ GUI のみで Web/モバイル Web を持たないため省略する。
 
+### フェーズ9: capture スキル統合 + end_capture 実装
+
+`.claude/commands/capture.md` / `capture-screen.md` の2コマンドを、単一スキル `capture`（`$ARGUMENTS` の最初の単語で `switch`/`exit`/デフォルトに分岐）に統合し、新規機能「キャプチャセッションの終了」（`/capture exit`）を追加する。
+
+- [x] `Tests/.../Fakes/FakeOverlayPresenter.swift` に `dismiss()`/`dismissCallCount` を追加
+- [x] `Domain/OverlayPresenting.swift` に `dismiss() async` を追加（`hide()` とは意味を分離: `hide()`=一時的、`dismiss()`=セッション終了の完全撤去）
+- [x] `Infrastructure/SelectionOverlayWindow.swift` に `dismiss()` を実装（Timer invalidate・window/trackedTarget を nil 化。外部I/OのためTDD対象外、手動確認）
+- [x] [RED] `EndCaptureUseCaseTests.swift` 新規: 選択済み時に選択解除+dismiss、未選択時も冪等にdismissする2ケース
+- [x] [GREEN] `Application/EndCaptureUseCase.swift` + `EndCaptureUseCaseResult.swift` を実装
+- [x] [RED] `ToolDefinitionsTests.swift` を3ツール構成に更新、`end_capture` の description/空スキーマ検証を追加
+- [x] [GREEN] `ToolDefinitions.swift` に `endCapture` を追加
+- [x] [RED] `ToolHandlersTests.swift` の既存4テストに `endCaptureUseCase:` 引数を追加、`end_capture` ルーティングテストを新規追加
+- [x] [GREEN] `ToolHandlers.swift` に `"end_capture"` ケースを追加
+- [x] `main.swift` の DI に `EndCaptureUseCase` を追加（既存の共有 `overlayPresenter` インスタンスを利用）
+- [x] `.claude/skills/capture/SKILL.md` を新規作成（switch/exit/デフォルトの3分岐を自然文で記述）、`.claude/commands/capture.md` `capture-screen.md` を削除
+- [x] [REVIEW] architecture-guard 実行（違反0件）
+- [x] [CHECK] `swift build -c release` / `swift test` 全件green
+- [x] G_MANUAL_E2E 再検証（手動）: 新スキルで `/capture`（デフォルト分岐→captureツール）→ `/capture exit`（end_captureツール、「Capture session ended...」を確認）→ `/capture <プロンプト>`（未選択状態から自動ピッカー起動→選択→キャプチャ成功、G7の回帰確認）を実機確認
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件。review-quality等の追加観点は変更規模に対して過剰と判断し省略）
+- [x] [CHECK] 最終 lint/format/build の実行と確認（`swift build -c release` success、`swift test` 28件green）
+
 ## 実装ノート
 
 ### MUSTルール遵守事項

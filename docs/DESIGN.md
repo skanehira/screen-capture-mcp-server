@@ -2,7 +2,7 @@
 
 ## 目的
 
-Claude Code で開発作業をしながら、操作中の画面をシームレスに見せて質問できるようにする。手動でスクリーンショットを撮ってプロンプトに貼り付ける手間を無くし、`/capture-screen` で対象を選び、`/capture <プロンプト>` でその対象の最新スクショとプロンプトを同一ターンで送れるようにする。
+Claude Code で開発作業をしながら、操作中の画面をシームレスに見せて質問できるようにする。手動でスクリーンショットを撮ってプロンプトに貼り付ける手間を無くし、単一スキル `capture` の `/capture switch` で対象を選び、`/capture <プロンプト>` でその対象の最新スクショとプロンプトを同一ターンで送れるようにする。`/capture exit` でキャプチャセッションを終了できる。
 
 ## スコープ
 
@@ -12,6 +12,7 @@ Claude Code で開発作業をしながら、操作中の画面をシームレ�
 - 選択対象のキャプチャと、MCP tool result（画像 content）としての返却
 - 未選択時に `/capture` を実行した場合の、ピッカー自動起動からそのままキャプチャまでの一連の流れ
 - 画面録画権限が不足している場合の権限案内
+- キャプチャセッションの終了（選択解除・オーバーレイの完全な非表示）
 
 **含まない**（[USER_STORIES.md](./USER_STORIES.md) Won't、および US-008 相当）:
 - 任意の矩形領域のキャプチャ
@@ -26,13 +27,13 @@ Claude Code で開発作業をしながら、操作中の画面をシームレ�
 ```mermaid
 flowchart TB
     subgraph ClaudeCode["Claude Code (MCP ホスト)"]
-        SlashCmd["/capture-screen, /capture のスラッシュコマンド定義"]
+        SkillDef["capture スキル (.claude/skills/capture/SKILL.md)\n$ARGUMENTS の最初の単語で switch/exit/デフォルトに分岐"]
     end
 
     subgraph Process["screen-capture-mcp-server プロセス（1バイナリ）"]
         direction TB
-        MCP["MCP Server 層\n(stdio, swift-sdk)\nselect_target / capture ツール"]
-        App["Application 層\nSelectTargetUseCase / CaptureUseCase"]
+        MCP["MCP Server 層\n(stdio, swift-sdk)\nselect_target / capture / end_capture ツール"]
+        App["Application 層\nSelectTargetUseCase / CaptureUseCase / EndCaptureUseCase"]
         Domain["Domain 層\nSelectionState / CaptureTarget / Capture"]
         Infra["Infrastructure 層\nContentPickerAdapter / ScreenCaptureAdapter / SelectionOverlayWindow"]
 
@@ -47,7 +48,7 @@ flowchart TB
         WS["WindowServer\n(NSWindow オーバーレイ描画)"]
     end
 
-    SlashCmd -- "stdio (JSON-RPC)" --> MCP
+    SkillDef -- "stdio (JSON-RPC)" --> MCP
     Infra -- present/observe --> Picker
     Infra -- captureImage --> SCK
     Infra -- NSWindow --> WS
@@ -100,18 +101,19 @@ flowchart TB
 
 外部 I/O（ピッカー提示・画面録画・WindowServer 描画）は人手のクリック操作を要し、CI で自動実行できない。そのため:
 
-- **単体テスト（厚め）**: `SelectionState` の状態遷移、`SelectTargetUseCase` / `CaptureUseCase` のオーケストレーション（`ContentPicking` / `ScreenCapturing` / `OverlayPresenting` をフェイクに差し替え）を中心にカバレッジを確保する
+- **単体テスト（厚め）**: `SelectionState` の状態遷移、`SelectTargetUseCase` / `CaptureUseCase` / `EndCaptureUseCase` のオーケストレーション（`ContentPicking` / `ScreenCapturing` / `OverlayPresenting` をフェイクに差し替え）を中心にカバレッジを確保する
 - **統合テスト（薄め）**: MCP ツール呼び出し（`tools/call` の JSON-RPC）から Application 層までを、フェイク Infrastructure で通しで検証する
-- **手動 E2E（PoC と同一手法）**: 実際に `claude mcp add` で登録し、Claude Code の実セッションから `/capture-screen` `/capture` を実行して確認する。CI 化はしない
+- **手動 E2E（PoC と同一手法）**: 実際に `claude mcp add` で登録し、Claude Code の実セッションから `capture` スキル経由で `/capture switch` `/capture <プロンプト>` `/capture exit` を実行して確認する。CI 化はしない
 
 ## ゴール
 
-- G1: `/capture-screen` を実行すると、ネイティブピッカーが表示され、選択を確定すると選択完了のレスポンスが返る
+- G1: `/capture switch` を実行すると、ネイティブピッカーが表示され、選択を確定すると選択完了のレスポンスが返る
 - G2: 選択済みの状態で `/capture <プロンプト>` を実行すると、選択対象の画像とプロンプトが同一ターンでモデルに渡り、画像の内容に基づいた応答が得られる
 - G3: 未選択の状態で `/capture <プロンプト>` を実行すると、自動でピッカーが表示され、選択確定後そのままキャプチャして画像＋プロンプトが渡る
 - G4: ピッカーをキャンセルした場合、キャプチャは行われず、その旨のテキストが返る（未選択なら未選択のまま、選択済みなら直前の選択を維持）
-- G5: 選択中は対象の周囲に枠線オーバーレイが表示され、`/capture-screen` で選び直すと枠線も新しい対象へ移る
+- G5: 選択中は対象の周囲に枠線オーバーレイが表示され、`/capture switch` で選び直すと枠線も新しい対象へ移る
 - G6: キャプチャに失敗した場合（権限不足等）、原因と対処手順を含むテキストが返る
-- G_MANUAL_E2E: G1〜G6 のすべてを、実際の Claude Code セッションから `/capture-screen` `/capture` のスラッシュコマンド操作のみで（内部ツール名を直接指定せず）通しで再現できる
+- G7: 選択済みの状態で `/capture exit` を実行すると、選択が解除されオーバーレイが完全に非表示になる。その後 `/capture <プロンプト>` を実行すると自動でピッカーが起動し正常に復帰する
+- G_MANUAL_E2E: G1〜G7 のすべてを、実際の Claude Code セッションから `capture` スキル経由（`/capture switch` `/capture <プロンプト>` `/capture exit`、内部ツール名を直接指定せず）で通しで再現できる
 
 検証手順は [DESIGN_DETAIL.md#検証手順](./DESIGN_DETAIL.md#検証手順) を参照。
