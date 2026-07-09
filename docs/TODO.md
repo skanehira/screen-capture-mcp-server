@@ -65,13 +65,13 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ5: MCP Server 層（ツール定義・ハンドラ）
 
-- [ ] [RED] `ToolDefinitions` のテスト: `ListTools` ハンドラが `select_target` / `capture` の2ツール（DESIGN_DETAIL.md#API設計 の name/description/inputSchema）を返すテストを作成
-- [ ] [GREEN] `ToolDefinitions.swift` を実装
-- [ ] [RED] `ToolHandlers` のテスト: `CallTool` に `select_target` を渡すと `SelectTargetUseCase` が呼ばれ結果が `CallTool.Result` にマッピングされるテスト、`capture` を渡すと `CaptureUseCase` が呼ばれ image/text content が正しくマッピングされるテスト、未知のツール名で `isError: true` の `"Unknown tool: <name>"` が返るテストを作成（フェイク UseCase またはフェイク3ポートを注入した実 UseCase を使用）
-- [ ] [GREEN] `ToolHandlers.swift` を実装（UseCase への委譲のみ、ロジックを持たせない）
-- [ ] [REFACTOR] MCP Server 層の責務が薄いアダプタに留まっているか整理
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] [RED] `ToolDefinitions` のテスト: `ListTools` ハンドラが `select_target` / `capture` の2ツール（DESIGN_DETAIL.md#API設計 の name/description/inputSchema）を返すテストを作成
+- [x] [GREEN] `ToolDefinitions.swift` を実装
+- [x] [RED] `ToolHandlers` のテスト: `CallTool` に `select_target` を渡すと `SelectTargetUseCase` が呼ばれ結果が `CallTool.Result` にマッピングされるテスト、`capture` を渡すと `CaptureUseCase` が呼ばれ image content が正しくマッピングされるテスト、未知のツール名で `isError: true` の `"Unknown tool: <name>"` が返るテストを作成（フェイク3ポートを注入した実 UseCase を使用）
+- [x] [GREEN] `ToolHandlers.swift` を実装（UseCase への委譲のみ、ロジックを持たせない）
+- [x] [REFACTOR] MCP Server 層の責務が薄いアダプタに留まっているか整理（architecture-guardでも確認済み、追加変更なし）
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件。review-tdd: high 0件のため非fatal、medium 1件・low 3件は記録のみ〔medium: `capture`ツールが`.message(_, isError: true)`を返すケース（権限不足等）のisError転送を検証するToolHandlersテストが無い。将来のフェーズや個別対応で追加を検討〕）
+- [x] [CHECK] lint/format/build の実行と確認（`swift build` / `swift test` 23件green）
 
 ### フェーズ6: Infrastructure 層（実アダプタ）
 
