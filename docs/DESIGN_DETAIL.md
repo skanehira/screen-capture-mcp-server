@@ -1,0 +1,368 @@
+# DESIGN_DETAIL.md（詳細設計）
+
+前提: [DESIGN.md](./DESIGN.md) の概要・技術選定・レイヤー構成を先に読むこと。
+
+## コンポーネント間の通信
+
+- **Claude Code ⇄ 本サーバー**: MCP の stdio transport（JSON-RPC 2.0、改行区切り）。同期/非同期の切り分けは MCP SDK に委ねる（`Server` は actor、`CallTool` ハンドラは `async`）
+- **本サーバー内部（MCP層→Application層→Infrastructure層）**: プロセス内の直接の関数呼び出し（Swift concurrency の `async/await`）。プロセス間通信は発生しない
+- **本サーバー ⇄ macOS**: `SCContentSharingPicker` / `SCScreenshotManager` / `NSWindow` はいずれも同一プロセス内の Apple フレームワーク呼び出し。ピッカーの提示・選択確定は observer コールバック経由の非同期通知（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で実証済み）
+
+## API 設計
+
+### MCP ツール一覧
+
+| ツール名        | 対応コマンド            | 入力                   | 出力                                                                         |
+| --------------- | ----------------------- | ---------------------- | ---------------------------------------------------------------------------- |
+| `select_target` | `/capture-screen`       | なし（空オブジェクト） | `text` content（選択結果メッセージ）                                         |
+| `capture`       | `/capture <プロンプト>` | なし（空オブジェクト） | `image` content（成功時）または `text` content（未選択のまま終了・エラー時） |
+
+プロンプト文字列自体はツール引数として渡さない。スラッシュコマンド定義側で `$ARGUMENTS` としてユーザー発話に残し、モデルが画像とプロンプトを同一ターンで解釈する（下記スラッシュコマンド定義を参照）。ツールを空入力にすることで、スキーマの互換性維持が容易になる。
+
+### `select_target` ツール仕様
+
+```json
+{
+  "name": "select_target",
+  "description": "Present the native window/display picker and set it as the current capture target.",
+  "inputSchema": { "type": "object", "properties": {} }
+}
+```
+
+**戻り値（`CallTool.Result.content`）**:
+- 選択確定: `[.text("Selected: <displayName> (<kind>)")]`, `isError: false`
+- キャンセル: `[.text("Selection cancelled. The previous target (if any) is unchanged.")]`, `isError: false`
+- ピッカー起動失敗: `[.text("Failed to present the picker: <reason>")]`, `isError: true`
+
+### `capture` ツール仕様
+
+```json
+{
+  "name": "capture",
+  "description": "Capture the current target (auto-selecting one via the picker if none is selected) and return the image.",
+  "inputSchema": { "type": "object", "properties": {} }
+}
+```
+
+**戻り値（`CallTool.Result.content`）**:
+- キャプチャ成功: `[.image(data: <base64 PNG>, mimeType: "image/png")]`, `isError: false`
+- 未選択 → ピッカーでキャンセル: `[.text("No target selected; capture skipped.")]`, `isError: false`
+- 選択中の対象が消失（ウィンドウが閉じられていた）→ 自動再ピッカー → 再度キャンセル: 上記と同じ文言
+- キャプチャ失敗（権限不足等）: `[.text(<PermissionGuidance のメッセージ>)]`, `isError: true`
+
+### スラッシュコマンド定義
+
+Claude Code のプロジェクトスコープ・カスタムスラッシュコマンド（`.claude/commands/`）として2ファイルを配置する。**この2ファイルが `/capture-screen` `/capture` という利用イメージと MCP ツール呼び出しを繋ぐ、唯一の導線**である（仕様書に明示がなかったため、ここで設計判断として明記する）。
+
+`.claude/commands/capture-screen.md`:
+```markdown
+---
+description: Select the capture target (window or display) via the native picker
+---
+Call the `select_target` tool from the screen-capture-mcp-server MCP server now, then report the selection result to the user in one short sentence. Do not ask clarifying questions first.
+```
+
+`.claude/commands/capture.md`:
+```markdown
+---
+description: Capture the selected target and answer using the image
+argument-hint: <prompt>
+---
+Call the `capture` tool from the screen-capture-mcp-server MCP server now.
+
+- If it returns an image, use that image as context to answer the request below.
+- If it returns a text message instead (no target selected, cancelled, or an error), relay that message to the user as-is and stop.
+
+$ARGUMENTS
+```
+
+## データスキーマ詳細
+
+すべてプロセスメモリ上のみに存在し、永続化しない。
+
+### `SelectionState`（Domain 層、Entity・集約ルート）
+
+| フィールド      | 型               | 説明                             |
+| --------------- | ---------------- | -------------------------------- |
+| `currentTarget` | `CaptureTarget?` | 現在選択中の対象。`nil` は未選択 |
+
+| メソッド     | シグネチャ                                      | 説明                           |
+| ------------ | ----------------------------------------------- | ------------------------------ |
+| `select`     | `mutating func select(_ target: CaptureTarget)` | 選択を更新する（選び直し含む） |
+| `clear`      | `mutating func clear()`                         | 未選択に戻す（対象消失時）     |
+| `isSelected` | `var isSelected: Bool { currentTarget != nil }` |                                |
+
+### `CaptureTarget`（Domain 層、Value Object）
+
+| フィールド     | 型                                  | 制約                                                                     |
+| -------------- | ----------------------------------- | ------------------------------------------------------------------------ |
+| `osIdentifier` | `String`                            | OS が発行する識別子の文字列表現。空文字不可                              |
+| `kind`         | `TargetKind`（`.window` / `.display`） | ウィンドウかディスプレイかの区分                                       |
+| `displayName`  | `String`                            | ユーザー向け表示名（アプリ名＋ウィンドウタイトル、またはディスプレイ名） |
+
+`Equatable`: 全フィールド一致で等価。`Hashable`。
+
+### `Capture`（Domain 層、Value Object）
+
+| フィールド  | 型       | 制約                                             |
+| ----------- | -------- | ------------------------------------------------ |
+| `imageData` | `Data`   | PNG エンコード済みバイナリ                       |
+| `mimeType`  | `String` | 常に `"image/png"`（MVP では PNG 固定）          |
+| `takenAt`   | `Date`   | 撮影時刻（ログ用途のみ。レスポンスには含めない） |
+
+### `CaptureHandle`（Infrastructure 層、技術的ハンドル）
+
+Domain 層は ScreenCaptureKit 型を知らない（DIP）。ピッカーが返す `SCContentFilter` は Infrastructure 層が Application 層に不透明な値として橋渡しする。
+
+```swift
+struct CaptureHandle {
+    fileprivate let filter: SCContentFilter
+}
+```
+
+Application 層は `CaptureHandle` を「次にキャプチャする際に使う不透明な値」として扱うのみで、中身を参照しない。
+
+### `PickerOutcome` / `CaptureOutcome`（Domain 層、ポートの戻り値）
+
+```swift
+enum PickerOutcome {
+    case selected(CaptureTarget, CaptureHandle)
+    case cancelled
+    case failed(Error)
+}
+
+enum CaptureOutcome {
+    case captured(Capture)
+    case targetUnavailable
+    case captureFailed(CaptureFailureReason)
+}
+
+enum CaptureFailureReason {
+    case permissionDenied
+    case other(underlying: Error)
+}
+```
+
+`ContentPicking.present()` は `PickerOutcome` を、`ScreenCapturing.capture(_:)` は `CaptureOutcome` を返す（[実装ガイド](#実装ガイド) のプロトコル定義を参照）。[エラー戦略](#エラー戦略具体) の各分類は、これらの `case` に1対1で対応する。
+
+**権限不足と原因不明の切り分け**: 生の ScreenCaptureKit エラー（`SCStreamError` 等）を「権限不足かどうか」に分類する責務は Infrastructure 層の `ScreenCaptureAdapter`（実機依存のため自動テスト対象外）が持つ。分類結果を `CaptureFailureReason` という構造化された値として Application 層に渡すことで、「`.permissionDenied` なら `PermissionGuidance` 文言、`.other` なら元エラーの説明を含む汎用エラー文言」という **メッセージの出し分け自体は `CaptureUseCase`（Application 層）の責務とし、フェイクで単体テスト可能にする**。
+
+## データフロー詳細
+
+### フロー A: `select_target`（UC-01, UC-03 共通）
+
+```mermaid
+sequenceDiagram
+    participant CC as Claude Code
+    participant MCP as MCP Server層
+    participant UC as SelectTargetUseCase
+    participant Picker as ContentPickerAdapter
+    participant OS as SCContentSharingPicker
+    participant State as SelectionState
+    participant Overlay as SelectionOverlayWindow
+
+    CC->>MCP: tools/call select_target
+    MCP->>UC: execute()
+    UC->>Picker: present()
+    Picker->>OS: present()
+    Note over OS: ユーザーがピッカーで選択 or キャンセル
+    OS-->>Picker: didUpdateWith(filter) または didCancelFor
+    alt 選択確定
+        Picker-->>UC: .selected(CaptureTarget, CaptureHandle)
+        UC->>State: select(target)
+        UC->>Overlay: show(target, handle)
+        UC-->>MCP: "Selected: <name>"
+    else キャンセル
+        Picker-->>UC: .cancelled
+        Note over UC,State: SelectionState は変更しない
+        UC-->>MCP: "Selection cancelled..."
+    end
+    MCP-->>CC: CallTool.Result(content: text)
+```
+
+### フロー B: `capture`（UC-02 本流・代替フロー・UC-04 を統合）
+
+```mermaid
+sequenceDiagram
+    participant CC as Claude Code
+    participant MCP as MCP Server層
+    participant UC as CaptureUseCase
+    participant State as SelectionState
+    participant Picker as ContentPickerAdapter
+    participant Overlay as SelectionOverlayWindow
+    participant Cap as ScreenCaptureAdapter
+    participant OS as SCScreenshotManager
+
+    CC->>MCP: tools/call capture
+    MCP->>UC: execute()
+    UC->>State: currentTarget を確認
+
+    alt 選択済み
+        Note over UC: 既存の選択をそのまま使う
+        UC->>UC: captureAndRespond()（下記参照）
+    else 未選択（UC-02 代替フロー 2a）
+        UC->>Picker: present()
+        alt 選択確定
+            Picker-->>UC: .selected(target, handle)
+            UC->>State: select(target)
+            UC->>Overlay: show(target, handle)
+            UC->>UC: captureAndRespond()（下記参照）
+        else キャンセル
+            Picker-->>UC: .cancelled
+            UC-->>MCP: "No target selected; capture skipped."
+            MCP-->>CC: CallTool.Result(text, isError: false)
+            Note over UC: ここでフロー終了（以降のキャプチャ処理は実行しない）
+        end
+    end
+
+    Note over UC,OS: captureAndRespond() の内部（選択確定時のみ到達）
+    UC->>Overlay: hide()（撮影に写り込ませない）
+    UC->>Cap: capture(handle)
+    Cap->>OS: captureImage(contentFilter:configuration:)
+
+    alt キャプチャ成功
+        OS-->>Cap: CGImage
+        Cap-->>UC: Capture(pngData)
+        UC->>Overlay: show(target, handle)（再表示）
+        UC-->>MCP: image content (base64 PNG)
+        MCP-->>CC: CallTool.Result(image, isError: false)
+    else 対象が消失している（UC-02 代替フロー 4a）
+        OS-->>Cap: エラー（対象ウィンドウなし）
+        Cap-->>UC: .targetUnavailable
+        UC->>State: clear()
+        Note over UC: Picker 提示へ戻る（上記「未選択」分岐を再実行）
+    else 権限不足等（UC-04）
+        OS-->>Cap: エラー（キャプチャ失敗）
+        Cap-->>UC: .captureFailed(reason)
+        UC->>Overlay: show(target, handle)（再表示）
+        UC-->>MCP: PermissionGuidance のテキスト
+        MCP-->>CC: CallTool.Result(text, isError: true)
+    end
+```
+
+## エラー戦略（具体）
+
+| エラー分類                                                      | 検出箇所                                             | 回復可能性                             | 処理                                                                                                                                                                                               |
+| --------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ピッカーキャンセル                                              | `ContentPickerAdapter`                               | 回復可能（ユーザー起因、正常系の一部） | `SelectionState` は変更せず、キャンセル文言を `text` content（`isError: false`）で返す                                                                                                             |
+| ピッカー起動失敗（`contentSharingPickerStartDidFailWithError`） | `ContentPickerAdapter`                               | 回復可能（リトライ可）                 | `isError: true` でエラー理由を返す。リトライは行わない（呼び出し側の再実行に委ねる）                                                                                                               |
+| 選択対象消失（ウィンドウクローズ）                              | `ScreenCaptureAdapter`（capture 呼び出し時のエラー） | 回復可能                               | `SelectionState.clear()` を実行し、`capture` フロー内でピッカー提示にフォールバックする（リトライは1回のみ。再度消失や失敗した場合はそのままエラーを返す）                                         |
+| キャプチャ失敗（権限不足）                                      | `ScreenCaptureAdapter`                               | 回復可能（ユーザー操作が必要）         | `PermissionGuidance` を組み立てて `isError: true` で返す。メッセージ: 「画面録画権限が必要です。システム設定 > プライバシーとセキュリティ > 画面収録 で許可し、MCP サーバーを再起動してください」 |
+| キャプチャ失敗（原因不明）                                      | `ScreenCaptureAdapter`                               | 回復不可能                             | 元エラーの `localizedDescription` を含めて `isError: true` で返す                                                                                                                                  |
+| 未知のツール名                                                  | `MCP Server層`                                       | N/A（クライアント起因）                | `isError: true` で `"Unknown tool: <name>"` を返す                                                                                                                                                 |
+
+**リトライポリシー**: 自動リトライは「選択対象消失時の1回限りのピッカー再提示」のみ。それ以外は自動リトライせず、ユーザーがスラッシュコマンドを再実行する形に委ねる（多重ピッカー表示による混乱を避けるため）。
+
+**ログ**: 標準出力は MCP の JSON-RPC 専用のため使用禁止。デバッグ・エラーログはすべて標準エラー出力に一行ずつ出す（PoC で採用した方式を踏襲）。
+
+## テスト戦略（具体）
+
+### テストダブル方針
+
+外界に触れる3ポートをプロトコルとして抽出し、ユニット/統合テストではフェイクに差し替える（`design.md` の DI 方針に従う）。
+
+```swift
+protocol ContentPicking {
+    func present() async -> PickerOutcome
+}
+protocol ScreenCapturing {
+    func capture(_ handle: CaptureHandle) async -> CaptureOutcome
+}
+protocol OverlayPresenting {
+    func show(for target: CaptureTarget, handle: CaptureHandle)
+    func hide()
+}
+```
+
+- `FakeContentPicker`: あらかじめ設定した `PickerOutcome`（`.selected` / `.cancelled` / `.failed`）を返す手書きスタブ
+- `FakeScreenCapturer`: あらかじめ設定した `CaptureOutcome`（`.captured(Data)` / `.targetUnavailable` / `.captureFailed(.permissionDenied)` / `.captureFailed(.other(...))`）を返す手書きスタブ
+- `FakeOverlayPresenter`: `show`/`hide` の呼び出し回数・引数を記録するスパイ（オーバーレイの表示/非表示タイミングを検証するため）
+
+モックライブラリは使用しない（手書きスタブで十分な規模）。
+
+### テストピラミッド
+
+| レベル     | 対象                                                                                                                                       | 実行方法                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| 単体テスト | `SelectionState` の状態遷移、`SelectTargetUseCase` / `CaptureUseCase` のオーケストレーション（フェイク3種を注入）                          | `swift test`                      |
+| 統合テスト | `Server` の `CallTool` ハンドラ（フェイク Infrastructure を注入した `Server` に対し、実際の JSON-RPC 相当のリクエストを構築して呼び出す） | `swift test`                      |
+| 手動 E2E   | 実際の ScreenCaptureKit・ピッカー・Claude Code セッションを使った通しシナリオ                                                              | 下記「検証手順」参照。CI 化しない |
+
+### CI 統合
+
+`swift test` はネットワークも GUI もない純粋ロジックのみを対象とするため、GitHub Actions 等の CI で実行可能。実行コマンド: `swift test`。手動 E2E は CI の対象外（ピッカーのクリック操作が必須のため）。
+
+## 実装ガイド
+
+### 採用パターン
+
+- **Ports & Adapters（ヘキサゴナル）**: Domain 層が `ContentPicking` / `ScreenCapturing` / `OverlayPresenting` の3ポート（プロトコル）を定義し、Infrastructure 層がそれぞれ ScreenCaptureKit / AppKit 実装（アダプタ）を提供する
+- **UseCase**: `SelectTargetUseCase` / `CaptureUseCase` が Application 層で手順を組み立てる。MCP Server 層のハンドラは UseCase を呼ぶだけの薄いアダプタに徹する
+
+### 使用ライブラリ
+
+| ライブラリ                                     | バージョン制約   | 用途                                               |
+| ---------------------------------------------- | ---------------- | -------------------------------------------------- |
+| `modelcontextprotocol/swift-sdk`               | `from: "0.11.0"` | MCP stdio サーバー実装                             |
+| ScreenCaptureKit（Apple 標準）                 | macOS 14+        | ピッカー・キャプチャ                               |
+| AppKit（Apple 標準）                           | -                | オーバーレイウィンドウ、`NSApplication` ランループ |
+| ImageIO / UniformTypeIdentifiers（Apple 標準） | -                | PNG エンコード                                     |
+
+### ディレクトリ構造案
+
+```
+Sources/
+  ScreenCaptureMCP/
+    main.swift                         # NSApplication 起動 + MCP サーバー起動のブートストラップ
+    MCPServer/
+      ToolDefinitions.swift            # select_target / capture の Tool 定義
+      ToolHandlers.swift               # CallTool ハンドラ（UseCase への委譲のみ）
+    Application/
+      SelectTargetUseCase.swift
+      CaptureUseCase.swift
+    Domain/
+      SelectionState.swift
+      CaptureTarget.swift
+      TargetKind.swift
+      Capture.swift
+      ContentPicking.swift             # プロトコル定義（ポート）
+      ScreenCapturing.swift
+      OverlayPresenting.swift
+    Infrastructure/
+      ContentPickerAdapter.swift       # SCContentSharingPicker のラップ
+      ScreenCaptureAdapter.swift       # SCScreenshotManager のラップ
+      SelectionOverlayWindow.swift     # NSWindow オーバーレイ
+Tests/
+  ScreenCaptureMCPTests/
+    SelectionStateTests.swift
+    SelectTargetUseCaseTests.swift
+    CaptureUseCaseTests.swift
+    Fakes/
+      FakeContentPicker.swift
+      FakeScreenCapturer.swift
+      FakeOverlayPresenter.swift
+```
+
+### オーバーレイの実装方針（U-5、追加の設計判断）
+
+- ウィンドウ選択時: `SelectionOverlayWindow` は `.borderless` スタイル、`level = .floating`、`ignoresMouseEvents = true`、`isOpaque = false` の `NSWindow`。対象ウィンドウの現在位置を `Timer`（300ms 間隔）でポーリングして追従させる（Accessibility API による購読は MVP では採用しない。実装コストと必要性のバランスから、まずはポーリングで十分と判断）
+- ディスプレイ選択時: 対象ディスプレイの静的な `frame` に一致させるのみ（ディスプレイは動かないためポーリング不要）
+- キャプチャ直前に `orderOut(nil)` で非表示、キャプチャ完了後に `orderFrontRegardless()` で再表示（フォーカスは奪わない）
+
+## 検証手順
+
+- G1 検証（手動）: Claude Code セッションで `/capture-screen` を実行 → ネイティブピッカーが表示されることを目視確認 → ウィンドウまたはディスプレイを選択 → 「Selected: ...」という趣旨のレスポンスが返ることを確認
+- G2 検証（手動）: G1 実行後、`/capture このウィンドウに何が表示されているか教えて` のように実行 → 選択対象の画像が同一ターンに表示され、モデルがその画像の内容を踏まえた応答をすることを確認
+- G3 検証（手動）: MCP サーバーを再起動して未選択状態に戻し、`/capture 何が見える？` を実行 → 自動でピッカーが表示される → 選択 → そのままキャプチャ結果が返ることを確認
+- G4 検証（手動）: `/capture-screen` を実行してピッカーをキャンセル → 「キャンセルされた」旨のテキストが返り、直前の選択が変わっていないことを `/capture` の結果画像で確認
+- G5 検証（手動）: `/capture-screen` で対象を選択後、対象ウィンドウを画面上で移動 → 枠線オーバーレイが追従することを目視確認
+- G6 検証（手動）: システム設定で本サーバーの画面録画権限を明示的に無効化した状態で `/capture` を実行 → 権限案内のテキストが返ることを確認（PoC の結果、通常は許可不要な経路のため、この検証は権限を意図的に拒否した場合のみ発生する）
+- G_MANUAL_E2E 検証（手動）: 新規の Claude Code セッションで、`select_target` / `capture` ツール名を一切直接指定せず、`/capture-screen` → `/capture <プロンプト>` → 対象を切り替えて `/capture-screen` → `/capture <プロンプト>` の順に操作し、すべてスラッシュコマンド経由のみで一連の体験が成立することを確認する（[FEASIBILITY.md](./FEASIBILITY.md) の PoC で用いた `claude mcp add` → `/mcp` 承認 → 実ツール呼び出し、という手法をそのまま踏襲する）
+
+実行コマンド:
+```bash
+swift build -c release
+claude mcp add --scope project screen-capture -- <ビルド成果物の絶対パス>
+# Claude Code セッション内で /mcp から承認・接続
+swift test   # 単体・統合テスト
+```

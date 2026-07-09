@@ -1,0 +1,131 @@
+# TODO: screen-capture-mcp-server
+
+作成日: 2026-07-10
+生成元: planning-tasks
+設計書: docs/DESIGN_DETAIL.md（概要は docs/DESIGN.md）
+
+## 概要
+
+Claude Code から `/capture-screen`（ネイティブピッカーで対象選択）・`/capture <プロンプト>`（キャプチャして画像＋プロンプト送信、未選択なら自動でピッカー起動）を使えるようにする、macOS 専用・Swift 単体バイナリの MCP サーバーを実装する。Ports & Adapters 構成（MCP Server 層 → Application 層 → Domain 層、Infrastructure 層がポートを実装）で、外界 I/O（ピッカー・キャプチャ・オーバーレイ）は DI 可能な3プロトコルに切り出す。
+
+## 実装タスク
+
+### フェーズ1: 基盤構築
+
+- [ ] `Package.swift` を作成（`swift-tools-version: 6.0`、`platforms: [.macOS(.v14)]`、`modelcontextprotocol/swift-sdk` を `from: "0.11.0"` で依存追加、executable target `ScreenCaptureMCP`、test target `ScreenCaptureMCPTests`）
+- [ ] `Sources/ScreenCaptureMCP/{MCPServer,Application,Domain,Infrastructure}/` と `Tests/ScreenCaptureMCPTests/Fakes/` のディレクトリ雛形を作成（DESIGN_DETAIL.md#ディレクトリ構造案）
+- [ ] `swift build` が空実装で通ることを確認
+- [ ] `.github/workflows/test.yml` で `swift build && swift test` を CI 実行するよう設定（DESIGN_DETAIL.md#CI統合。単体・統合テストのみ対象、手動E2Eは含めない）
+
+### フェーズ2: Domain 層（SelectionState / CaptureTarget / TargetKind / Capture / PickerOutcome / CaptureOutcome / ポート定義）
+
+- [ ] [RED] `SelectionStateTests`: 初期状態は未選択（`isSelected == false`, `currentTarget == nil`）であるテストを作成
+- [ ] [GREEN] `SelectionState` を実装（初期状態のみ）
+- [ ] [RED] `SelectionStateTests`: `select(_:)` で `currentTarget` が更新され `isSelected == true` になるテスト、選び直し（2回目の `select`）で新しい対象に置き換わるテスト、`clear()` で未選択に戻るテストを作成
+- [ ] [GREEN] `select` / `clear` / `isSelected` を実装
+- [ ] [REFACTOR] `SelectionState` の命名・構造を整理
+- [ ] `CaptureTarget`（`osIdentifier` / `kind` / `displayName`, `Equatable` / `Hashable`）、`TargetKind`（`.window` / `.display`）、`Capture`（`imageData` / `mimeType` / `takenAt`）を値型として実装（DESIGN_DETAIL.md#データスキーマ詳細。単純な値型のため RED/GREEN は割愛し、`Equatable` の等価性のみ軽く単体テストで確認する）
+- [ ] [RED] `CaptureTarget` の等価性テスト（全フィールド一致で等価、いずれか不一致で非等価）を作成
+- [ ] [GREEN] 上記を満たす実装を確認・調整
+- [ ] `ContentPicking` / `ScreenCapturing` / `OverlayPresenting` プロトコルと `PickerOutcome` / `CaptureOutcome` / `CaptureHandle` を `Domain/` に定義（DESIGN_DETAIL.md#テスト戦略具体, #データスキーマ詳細。プロトコル宣言自体はテスト対象外）
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+### フェーズ3: Application 層 - `SelectTargetUseCase`
+
+- [ ] `Tests/Fakes/FakeContentPicker.swift`（あらかじめ設定した `PickerOutcome` を返す手書きスタブ）、`Tests/Fakes/FakeOverlayPresenter.swift`（`show`/`hide` 呼び出しを記録するスパイ）を作成（DESIGN_DETAIL.md#テストダブル方針）
+- [ ] [RED] `SelectTargetUseCaseTests`: `FakeContentPicker` が `.selected` を返すとき、`SelectionState` が更新され `FakeOverlayPresenter.show` が呼ばれ、"Selected: <name>" 相当のメッセージが返るテストを作成
+- [ ] [GREEN] 上記を満たす `SelectTargetUseCase` を実装
+- [ ] [RED] `.cancelled` のとき `SelectionState` が変更されず、キャンセル文言が返るテスト、既存選択がある状態でキャンセルしても直前の選択が維持されるテストを作成
+- [ ] [GREEN] キャンセル分岐を実装
+- [ ] [RED] `.failed(Error)` のとき `isError: true` 相当でエラー理由を含むメッセージが返るテストを作成
+- [ ] [GREEN] 失敗分岐を実装
+- [ ] [REFACTOR] `SelectTargetUseCase` の分岐整理
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+### フェーズ4: Application 層 - `CaptureUseCase`
+
+- [ ] `Tests/Fakes/FakeScreenCapturer.swift`（あらかじめ設定した `CaptureOutcome` を返す手書きスタブ）を作成
+- [ ] [RED] `CaptureUseCaseTests`: 選択済み状態で `FakeScreenCapturer` が `.captured` を返すとき、`FakeOverlayPresenter.hide` → `.capture` → `FakeOverlayPresenter.show` の順で呼ばれ、image content が返るテストを作成（DESIGN_DETAIL.md フローB「選択済み」経路）
+- [ ] [GREEN] 選択済み・キャプチャ成功の経路を実装
+- [ ] [RED] 未選択状態で `FakeContentPicker` が `.selected` を返すとき、自動的にピッカーが呼ばれてから同じキャプチャ処理に合流し image content が返るテストを作成（UC-02 代替フロー 2a）
+- [ ] [GREEN] 未選択時の自動ピッカー起動→合流の経路を実装
+- [ ] [RED] 未選択状態で `FakeContentPicker` が `.cancelled` を返すとき、`FakeScreenCapturer` が一切呼ばれず「No target selected; capture skipped.」相当のメッセージが `isError: false` で返るテストを作成
+- [ ] [GREEN] 未選択・キャンセル経路を実装
+- [ ] [RED] 選択済み状態で `FakeScreenCapturer` が `.targetUnavailable` を返すとき、`SelectionState.clear()` が呼ばれ、ピッカー再提示に1回だけフォールバックするテスト（再提示後に選択確定すれば成功、再提示後もキャンセルなら「未選択」メッセージで終了）を作成（UC-02 代替フロー 4a）
+- [ ] [GREEN] 対象消失時の自動フォールバック経路を実装
+- [ ] [RED] `FakeScreenCapturer` が `.captureFailed(.permissionDenied)` を返すとき、オーバーレイが再表示され、`PermissionGuidance` の権限案内メッセージ（システム設定の許可手順を含む）が `isError: true` で返るテストを作成（UC-04、DESIGN_DETAIL.md の `CaptureFailureReason` 定義を参照）
+- [ ] [GREEN] `.permissionDenied` 分岐（権限案内メッセージの組み立て）を実装
+- [ ] [RED] `FakeScreenCapturer` が `.captureFailed(.other(underlying:))` を返すとき、オーバーレイが再表示され、元エラーの説明を含む汎用エラーメッセージが `isError: true` で返る（権限案内文言にはならない）テストを作成
+- [ ] [GREEN] `.other` 分岐（汎用エラーメッセージの組み立て）を実装
+- [ ] [REFACTOR] `CaptureUseCase` の分岐整理（フェーズ2〜4 で重複した組み立てロジックがあれば共通化）
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+### フェーズ5: MCP Server 層（ツール定義・ハンドラ）
+
+- [ ] [RED] `ToolDefinitions` のテスト: `ListTools` ハンドラが `select_target` / `capture` の2ツール（DESIGN_DETAIL.md#API設計 の name/description/inputSchema）を返すテストを作成
+- [ ] [GREEN] `ToolDefinitions.swift` を実装
+- [ ] [RED] `ToolHandlers` のテスト: `CallTool` に `select_target` を渡すと `SelectTargetUseCase` が呼ばれ結果が `CallTool.Result` にマッピングされるテスト、`capture` を渡すと `CaptureUseCase` が呼ばれ image/text content が正しくマッピングされるテスト、未知のツール名で `isError: true` の `"Unknown tool: <name>"` が返るテストを作成（フェイク UseCase またはフェイク3ポートを注入した実 UseCase を使用）
+- [ ] [GREEN] `ToolHandlers.swift` を実装（UseCase への委譲のみ、ロジックを持たせない）
+- [ ] [REFACTOR] MCP Server 層の責務が薄いアダプタに留まっているか整理
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+### フェーズ6: Infrastructure 層（実アダプタ）
+
+外部 I/O（ScreenCaptureKit のピッカー・キャプチャ、AppKit のウィンドウ描画）は人手のクリック操作とネイティブ UI 描画を伴い、自動テストで再現できない（DESIGN.md#テスト戦略方針）。そのため本フェーズは RED/GREEN を適用せず、[FEASIBILITY.md](./FEASIBILITY.md) の PoC で実証済みの API 呼び出し（`SCContentSharingPicker` / `SCScreenshotManager.captureImage` / `NSApplication` + `NSWindow`）をアダプタとして実装し、手動確認で担保する。
+
+- [ ] `ContentPickerAdapter`（`ContentPicking` 準拠）を実装。`SCContentSharingPicker.shared` の提示・observer コールバックを `PickerOutcome` に変換する（PoC の `PickerCoordinator` の構成を踏襲）
+- [ ] `ScreenCaptureAdapter`（`ScreenCapturing` 準拠）を実装。`SCScreenshotManager.captureImage(contentFilter:configuration:)` を呼び、`CGImage` を PNG エンコードして `Capture` にする。対象消失・権限不足のエラーを `CaptureOutcome` の該当 case に分類する（DESIGN_DETAIL.md#エラー戦略具体）
+- [ ] `SelectionOverlayWindow`（`OverlayPresenting` 準拠）を実装。`.borderless` / `level = .floating` / `ignoresMouseEvents = true` の `NSWindow`。ウィンドウ選択時は `Timer`（300ms 間隔）で対象フレームをポーリング追従、ディスプレイ選択時は静的フレーム固定（DESIGN_DETAIL.md#オーバーレイの実装方針）
+- [ ] 標準エラー出力へのログ関数（`logErr`、PoC を踏襲）を Infrastructure 共通ユーティリティとして実装し、標準出力への出力が無いことを確認（JSON-RPC フレーミング破損防止）
+- [ ] 手動確認: `ContentPickerAdapter` 単体でピッカーが表示され選択・キャンセルの両方が `PickerOutcome` に正しく変換されることを実機で確認
+- [ ] 手動確認: `ScreenCaptureAdapter` 単体でウィンドウ・ディスプレイそれぞれのキャプチャが成功し PNG が得られることを実機で確認
+- [ ] 手動確認: `SelectionOverlayWindow` がウィンドウ移動に追従し、キャプチャ直前後で hide/show が正しく切り替わることを実機で確認
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format の実行と確認（実機依存のため build のみ、テストは対象外）
+
+### フェーズ7: 統合・ブートストラップ・配布
+
+- [ ] `main.swift` を実装: `NSApplication.shared` をメインスレッドで起動（`.accessory` ポリシー）、`Server`（`select_target`/`capture` ツールを実 Infrastructure アダプタで DI）を非同期タスクで `StdioTransport` 起動（PoC の構成を踏襲、DESIGN_DETAIL.md#コンポーネント間の通信）
+- [ ] `.claude/commands/capture-screen.md` を作成（DESIGN_DETAIL.md#スラッシュコマンド定義の内容そのまま）
+- [ ] `.claude/commands/capture.md` を作成（同上、`$ARGUMENTS` 込み）
+- [ ] `swift build -c release` でリリースビルドが成功することを確認
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+### フェーズ8: 品質保証（テスト・CI・検証手順）
+
+- [ ] [STRUCTURAL] Domain/Application/MCPServer 層のコード整理（動作変更なし。命名・ファイル分割の最終調整）
+- [ ] 全テスト実行と確認（`swift test`。単体: `SelectionState`/`SelectTargetUseCase`/`CaptureUseCase`、統合: `ToolHandlers`）
+- [ ] CI（フェーズ1で設定した GitHub Actions）が green であることを確認
+- [ ] G1 検証（手動）: `/capture-screen` でピッカー表示・選択・「Selected: ...」応答を確認（DESIGN_DETAIL.md#検証手順）
+- [ ] G2 検証（手動）: 選択済み状態で `/capture <プロンプト>` を実行し、画像＋プロンプトが同一ターンで解釈されることを確認
+- [ ] G3 検証（手動）: 未選択状態で `/capture <プロンプト>` を実行し、自動ピッカー起動→そのままキャプチャを確認
+- [ ] G4 検証（手動）: ピッカーキャンセル時にキャプチャされず、直前の選択が維持されることを確認
+- [ ] G5 検証（手動）: 選択中対象のウィンドウ移動に枠線オーバーレイが追従することを確認
+- [ ] G6 検証（手動）: 画面録画権限を意図的に無効化した状態で権限案内が返ることを確認
+- [ ] G_MANUAL_E2E 検証（手動）: `claude mcp add` → `/mcp` 承認 → `/capture-screen` → `/capture` → 選び直し → `/capture` の一連を、ツール名を直接指定せずスラッシュコマンドのみで通しで確認
+- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
+- [ ] [CHECK] lint/format/build の実行と確認
+
+**フェーズ N-b（UI/UX 仕上げ）は対象外**: 本プロダクトは CLI/ネイティブ GUI のみで Web/モバイル Web を持たないため省略する。
+
+## 実装ノート
+
+### MUSTルール遵守事項
+- TDD: RED → GREEN → REFACTOR → REVIEW → CHECK サイクルを厳守（フェーズ6の Infrastructure 実装のみ、外部 I/O のため例外として手動確認に置き換える。理由は各タスク直前に明記済み）
+- REVIEW: 各フェーズ完了時に簡易セルフレビューを実施し、問題があればその場で修正
+- CHECK: REVIEW後に lint/format/build を実行して最終確認
+- Tidy First: 構造変更と動作変更を分離
+- コミット: `[BEHAVIORAL]` または `[STRUCTURAL]` プレフィックス必須
+  - `[BEHAVIORAL]`: 動作を変更するコミット（機能追加、バグ修正、テスト追加）
+  - `[STRUCTURAL]`: 動作を変更しないコミット（リファクタリング、フォーマット、コメント追加）
+
+### 参照ドキュメント
+- 概要設計: docs/DESIGN.md
+- 詳細設計: docs/DESIGN_DETAIL.md
+- 技術検証（PoC）: docs/FEASIBILITY.md
+- ドメインモデル: docs/DOMAIN_MODEL.md, docs/GLOSSARY.md
