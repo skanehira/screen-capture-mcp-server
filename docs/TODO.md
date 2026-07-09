@@ -12,10 +12,10 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ1: 基盤構築
 
-- [ ] `Package.swift` を作成（`swift-tools-version: 6.0`、`platforms: [.macOS(.v14)]`、`modelcontextprotocol/swift-sdk` を `from: "0.11.0"` で依存追加、executable target `ScreenCaptureMCP`、test target `ScreenCaptureMCPTests`）
-- [ ] `Sources/ScreenCaptureMCP/{MCPServer,Application,Domain,Infrastructure}/` と `Tests/ScreenCaptureMCPTests/Fakes/` のディレクトリ雛形を作成（DESIGN_DETAIL.md#ディレクトリ構造案）
-- [ ] `swift build` が空実装で通ることを確認
-- [ ] `.github/workflows/test.yml` で `swift build && swift test` を CI 実行するよう設定（DESIGN_DETAIL.md#CI統合。単体・統合テストのみ対象、手動E2Eは含めない）
+- [x] `Package.swift` を作成（`swift-tools-version: 6.0`、`platforms: [.macOS(.v14)]`、`modelcontextprotocol/swift-sdk` を `from: "0.11.0"` で依存追加、executable target `ScreenCaptureMCP`、test target `ScreenCaptureMCPTests`）
+- [x] `Sources/ScreenCaptureMCP/{MCPServer,Application,Domain,Infrastructure}/` と `Tests/ScreenCaptureMCPTests/Fakes/` のディレクトリ雛形を作成（DESIGN_DETAIL.md#ディレクトリ構造案）
+- [x] `swift build` が空実装で通ることを確認
+- [x] `.github/workflows/test.yml` で `swift build && swift test` を CI 実行するよう設定（DESIGN_DETAIL.md#CI統合。単体・統合テストのみ対象、手動E2Eは含めない）
 
 ### フェーズ2: Domain 層（SelectionState / CaptureTarget / TargetKind / Capture / PickerOutcome / CaptureOutcome / ポート定義）
 
