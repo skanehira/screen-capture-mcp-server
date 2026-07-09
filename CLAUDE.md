@@ -24,8 +24,11 @@ swift test --filter CaptureUseCaseTests                       # run one test tar
 swift test --filter CaptureUseCaseTests/testCaptureSucceeds    # run one test method
 ```
 
-CI (`.github/workflows/test.yml`) runs `swift build` + `swift test` on `macos-15` for pushes to
-`main` and all PRs.
+CI (`.github/workflows/ci.yml`) runs `lint` (`swift format lint`), `format` (`swift format
+format` + `git diff --exit-code`), and `build-and-test` (`swift build` + `swift test`) on
+`macos-15` for pushes to `main` and all PRs. `.swift-format` sets 4-space indentation and a
+200-column line length to match this codebase's existing style. `.github/workflows/release.yml`
+builds a release binary and publishes it as a GitHub Release asset on `v*.*.*` tag pushes.
 
 ### Manual E2E verification
 

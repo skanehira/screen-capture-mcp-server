@@ -1,0 +1,24 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Build release binary
+        run: swift build -c release
+      - name: Package archive
+        run: |
+          mkdir -p dist
+          tar -czf dist/screen-capture-mcp-server-macos.tar.gz -C .build/release ScreenCaptureMCP
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+        with:
+          files: dist/screen-capture-mcp-server-macos.tar.gz
