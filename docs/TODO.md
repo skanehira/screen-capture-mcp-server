@@ -33,16 +33,16 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ3: Application 層 - `SelectTargetUseCase`
 
-- [ ] `Tests/Fakes/FakeContentPicker.swift`（あらかじめ設定した `PickerOutcome` を返す手書きスタブ）、`Tests/Fakes/FakeOverlayPresenter.swift`（`show`/`hide` 呼び出しを記録するスパイ）を作成（DESIGN_DETAIL.md#テストダブル方針）
-- [ ] [RED] `SelectTargetUseCaseTests`: `FakeContentPicker` が `.selected` を返すとき、`SelectionState` が更新され `FakeOverlayPresenter.show` が呼ばれ、"Selected: <name>" 相当のメッセージが返るテストを作成
-- [ ] [GREEN] 上記を満たす `SelectTargetUseCase` を実装
-- [ ] [RED] `.cancelled` のとき `SelectionState` が変更されず、キャンセル文言が返るテスト、既存選択がある状態でキャンセルしても直前の選択が維持されるテストを作成
-- [ ] [GREEN] キャンセル分岐を実装
-- [ ] [RED] `.failed(Error)` のとき `isError: true` 相当でエラー理由を含むメッセージが返るテストを作成
-- [ ] [GREEN] 失敗分岐を実装
-- [ ] [REFACTOR] `SelectTargetUseCase` の分岐整理
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] `Tests/Fakes/FakeContentPicker.swift`（あらかじめ設定した `PickerOutcome` を返す手書きスタブ）、`Tests/Fakes/FakeOverlayPresenter.swift`（`show`/`hide` 呼び出しを記録するスパイ）を作成（DESIGN_DETAIL.md#テストダブル方針）
+- [x] [RED] `SelectTargetUseCaseTests`: `FakeContentPicker` が `.selected` を返すとき、`SelectionState` が更新され `FakeOverlayPresenter.show` が呼ばれ、"Selected: <name>" 相当のメッセージが返るテストを作成
+- [x] [GREEN] 上記を満たす `SelectTargetUseCase` を実装
+- [x] [RED] `.cancelled` のとき `SelectionState` が変更されず、キャンセル文言が返るテスト、既存選択がある状態でキャンセルしても直前の選択が維持されるテストを作成
+- [x] [GREEN] キャンセル分岐を実装
+- [x] [RED] `.failed(Error)` のとき `isError: true` 相当でエラー理由を含むメッセージが返るテストを作成
+- [x] [GREEN] 失敗分岐を実装
+- [x] [REFACTOR] `SelectTargetUseCase` の分岐整理（switch式のみで簡潔なため追加変更なしと判断）
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件、review-tdd: fatal 0件・low 2件は記録のみ〔FakeContentPicker.presentCallCount/FakeOverlayPresenter.hideCallCountが未使用〕）
+- [x] [CHECK] lint/format/build の実行と確認（`swift build` / `swift test` 10件green）
 
 ### フェーズ4: Application 層 - `CaptureUseCase`
 

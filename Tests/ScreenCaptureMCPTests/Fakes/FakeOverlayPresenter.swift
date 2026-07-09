@@ -1,0 +1,14 @@
+@testable import ScreenCaptureMCP
+
+final class FakeOverlayPresenter: OverlayPresenting, @unchecked Sendable {
+    private(set) var shownTargets: [CaptureTarget] = []
+    private(set) var hideCallCount = 0
+
+    func show(for target: CaptureTarget, handle: any CaptureHandle) {
+        shownTargets.append(target)
+    }
+
+    func hide() {
+        hideCallCount += 1
+    }
+}
