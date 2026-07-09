@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>workflow-autopilot 実行レポート — screen-capture-mcp-server</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1.5rem; line-height: 1.6; }
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.15rem; margin-top: 2.2rem; border-bottom: 1px solid #8888; padding-bottom: .3rem; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; }
+  th, td { border: 1px solid #8886; padding: .45rem .6rem; text-align: left; font-size: .92rem; vertical-align: top; }
+  th { background: #80808018; }
+  code { background: #80808022; padding: .1rem .35rem; border-radius: 4px; font-size: .88em; }
+  .ok { color: #1a7f37; font-weight: 600; }
+  .pending { color: #9a6700; font-weight: 600; }
+  .badge { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+  .badge.done { background: #1a7f3722; color: #1a7f37; }
+  .meta { color: #8888; font-size: .85rem; }
+  ul { margin: .3rem 0; }
+</style>
+</head>
+<body>
+
+<h1>workflow-autopilot 実行レポート</h1>
+<p class="meta">run_id: 20260710-005817 ・ プロジェクト: screen-capture-mcp-server ・ 開始SHA: abe0592 ・ 終了SHA: 622b136</p>
+<p><span class="badge done">status: done</span> — 全8フェーズ完了。G5/G6のみ手動確認が一部未実施（下記参照）</p>
+
+<h2>サマリー</h2>
+<table>
+<tr><th>実装フェーズ</th><td>8 / 8（全完了）</td></tr>
+<tr><th>新規コミット</th><td>10件</td></tr>
+<tr><th>動的修正</th><td>P1/P2相当の設計補正 6件、review-quality fatal(high) 1件、ユーザー報告不具合 1件（すべて解消、P3停止なし）</td></tr>
+<tr><th>ゴール達成</th><td>5 / 7（うち手動確認保留 2件）</td></tr>
+<tr><th>テスト</th><td>単体・統合 24件 green（<code>swift test</code>）</td></tr>
+</table>
+
+<h2>フェーズタイムライン</h2>
+<table>
+<tr><th>フェーズ</th><th>内容</th><th>境界検査</th><th>レビュー</th><th>コミット</th></tr>
+<tr><td>1</td><td>SwiftPMプロジェクト雛形・CI設定</td><td>-</td><td>-</td><td><code>d6b0d0a</code></td></tr>
+<tr><td>2</td><td>Domain層（SelectionState等）</td><td>違反0</td><td>tdd: fatal 0 (low 1)</td><td><code>61d19de</code></td></tr>
+<tr><td>3</td><td>SelectTargetUseCase</td><td>違反0</td><td>tdd: fatal 0 (low 2)</td><td><code>6d0c170</code></td></tr>
+<tr><td>4</td><td>CaptureUseCase</td><td>違反0</td><td>tdd: fatal 0 (medium 1, low 4)</td><td><code>6a5cd53</code>, <code>d325ac8</code></td></tr>
+<tr><td>5</td><td>MCP Server層（ToolDefinitions/ToolHandlers）</td><td>違反0</td><td>tdd: fatal 0 (medium 1, low 3)</td><td><code>43fddb9</code></td></tr>
+<tr><td>6</td><td>Infrastructure層（実アダプタ）</td><td>違反0</td><td>対象外（外部I/O、DESIGN.md方針どおり）</td><td><code>b14494d</code></td></tr>
+<tr><td>7</td><td>統合・ブートストラップ・配布</td><td>違反0</td><td>retrofit部分のみ: ok</td><td><code>8388618</code></td></tr>
+<tr><td>8</td><td>品質保証（テスト・CI・検証手順）</td><td>違反0</td><td>quality: high 1 / medium 2 / low 2（highは修正）</td><td><code>622b136</code></td></tr>
+</table>
+
+<h2>動的修正の詳細</h2>
+<ul>
+<li><b>CaptureHandle</b>: 設計時の <code>fileprivate</code> 具象型から、Domain層マーカープロトコル + Infrastructure層具象型（DIP順守）に補正（フェーズ2）</li>
+<li><b>SelectionState への currentHandle 追加</b>: 実装中に、既存選択を再キャプチャするための技術ハンドルをどこにも保持していないという設計の不足を発見し補正（フェーズ4、P2）</li>
+<li><b>CaptureUseCaseResult.message に isError 追加</b>: MCP層でのisError組み立てに成功/失敗の区別が必要と判明し補正</li>
+<li><b>対象OSを macOS 14 → 15.2 に補正</b>: 表示名取得に必要な <code>SCContentFilter.includedWindows</code>/<code>includedDisplays</code> がmacOS 15.2+限定と実機SDKヘッダーで判明（フェーズ6）</li>
+<li><b>OverlayPresenting を async化</b>: AppKit操作をメインスレッドで完了させてから次の処理に進む必要があるため（フェーズ6）</li>
+<li><b>SelectionState への並行アクセス</b>: actorでの直列化を検討したが、Swiftの言語制約と単一クライアント前提の実運用を踏まえYAGNIと判断し対処せず（フェーズ7）</li>
+<li><b>[review-quality high] select_target の isError 未伝搬</b>: ピッカー起動失敗時も常に <code>isError: false</code> を返していた。<code>SelectTargetUseCaseResult</code> を導入しTDDで修正（フェーズ8）</li>
+<li><b>[ユーザー報告] オーバーレイの重なり順バグ</b>: 選択中ウィンドウが他アプリの背後に隠れても枠線が最前面に残る不具合。固定 <code>level = .floating</code> をやめ、対象ウィンドウの実際の <code>kCGWindowLayer</code> を反映し <code>order(.above, relativeTo:)</code> で直上に重ねる方式に修正（フェーズ8）</li>
+</ul>
+
+<h2>技術調査結果（PoC）</h2>
+<p><code>stdio-mcp-picker-e2e-spike</code>: 裸バイナリのままMCPサーバー内で <code>SCContentSharingPicker</code> 提示・実選択・実キャプチャ・タイムアウトなしのツール呼び出しが成立することを設計フェーズのPoCで実証し、全フェーズを通した実機検証でも一貫して再現した。</p>
+
+<h2>ゴール達成判定</h2>
+<table>
+<tr><th>ID</th><th>内容</th><th>判定</th></tr>
+<tr><td>G1</td><td><code>/capture-screen</code> でピッカー表示・選択・応答</td><td class="ok">✓ 実機確認済み</td></tr>
+<tr><td>G2</td><td>選択済み状態で <code>/capture</code> → 画像+プロンプトが同一ターンで解釈</td><td class="ok">✓ 実機確認済み</td></tr>
+<tr><td>G3</td><td>未選択状態で <code>/capture</code> → 自動ピッカー→そのままキャプチャ</td><td class="ok">✓ 実機確認済み</td></tr>
+<tr><td>G4</td><td>ピッカーキャンセル時、キャプチャされず直前の選択を維持</td><td class="ok">✓ 実機確認済み</td></tr>
+<tr><td>G5</td><td>ウィンドウ移動に枠線オーバーレイが追従</td><td class="pending">△ 手動確認保留（移動追従の目視は未実施。関連するより重大な重なり順バグは発見・修正・確認済み）</td></tr>
+<tr><td>G6</td><td>画面録画権限不足時に権限案内が返る</td><td class="pending">△ 手動確認保留（権限を意図的に無効化する操作は他アプリへの影響を考慮し見送り。分岐自体は単体テストで検証済み）</td></tr>
+<tr><td>G_MANUAL_E2E</td><td>スラッシュコマンドのみで一連の体験が成立</td><td class="ok">✓ 実機確認済み</td></tr>
+</table>
+
+<h2>次のステップ</h2>
+<ul>
+<li>G5（ウィンドウ移動追従の目視）・G6（権限拒否時の案内表示）をユーザー自身の環境で確認する</li>
+<li><code>git log abe0592..HEAD</code> で全差分をレビューする</li>
+<li>push はユーザー手動（GitHub remote 未設定）</li>
+</ul>
+
+</body>
+</html>
