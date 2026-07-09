@@ -19,17 +19,17 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ2: Domain 層（SelectionState / CaptureTarget / TargetKind / Capture / PickerOutcome / CaptureOutcome / ポート定義）
 
-- [ ] [RED] `SelectionStateTests`: 初期状態は未選択（`isSelected == false`, `currentTarget == nil`）であるテストを作成
-- [ ] [GREEN] `SelectionState` を実装（初期状態のみ）
-- [ ] [RED] `SelectionStateTests`: `select(_:)` で `currentTarget` が更新され `isSelected == true` になるテスト、選び直し（2回目の `select`）で新しい対象に置き換わるテスト、`clear()` で未選択に戻るテストを作成
-- [ ] [GREEN] `select` / `clear` / `isSelected` を実装
-- [ ] [REFACTOR] `SelectionState` の命名・構造を整理
-- [ ] `CaptureTarget`（`osIdentifier` / `kind` / `displayName`, `Equatable` / `Hashable`）、`TargetKind`（`.window` / `.display`）、`Capture`（`imageData` / `mimeType` / `takenAt`）を値型として実装（DESIGN_DETAIL.md#データスキーマ詳細。単純な値型のため RED/GREEN は割愛し、`Equatable` の等価性のみ軽く単体テストで確認する）
-- [ ] [RED] `CaptureTarget` の等価性テスト（全フィールド一致で等価、いずれか不一致で非等価）を作成
-- [ ] [GREEN] 上記を満たす実装を確認・調整
-- [ ] `ContentPicking` / `ScreenCapturing` / `OverlayPresenting` プロトコルと `PickerOutcome` / `CaptureOutcome` / `CaptureHandle` を `Domain/` に定義（DESIGN_DETAIL.md#テスト戦略具体, #データスキーマ詳細。プロトコル宣言自体はテスト対象外）
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] [RED] `SelectionStateTests`: 初期状態は未選択（`isSelected == false`, `currentTarget == nil`）であるテストを作成
+- [x] [GREEN] `SelectionState` を実装（初期状態のみ）
+- [x] [RED] `SelectionStateTests`: `select(_:)` で `currentTarget` が更新され `isSelected == true` になるテスト、選び直し（2回目の `select`）で新しい対象に置き換わるテスト、`clear()` で未選択に戻るテストを作成
+- [x] [GREEN] `select` / `clear` / `isSelected` を実装
+- [x] [REFACTOR] `SelectionState` の命名・構造を整理（最小構成のため追加変更なしと判断）
+- [x] `CaptureTarget`（`osIdentifier` / `kind` / `displayName`, `Equatable` / `Hashable`）、`TargetKind`（`.window` / `.display`）、`Capture`（`imageData` / `mimeType` / `takenAt`）を値型として実装（DESIGN_DETAIL.md#データスキーマ詳細。単純な値型のため RED/GREEN は割愛し、`Equatable` の等価性のみ軽く単体テストで確認する）
+- [x] [RED] `CaptureTarget` の等価性テスト（全フィールド一致で等価、いずれか不一致で非等価）を作成
+- [x] [GREEN] 上記を満たす実装を確認・調整
+- [x] `ContentPicking` / `ScreenCapturing` / `OverlayPresenting` プロトコルと `PickerOutcome` / `CaptureOutcome` / `CaptureHandle` を `Domain/` に定義（DESIGN_DETAIL.md#テスト戦略具体, #データスキーマ詳細。プロトコル宣言自体はテスト対象外。`CaptureHandle` は設計時の `fileprivate` 具象型からマーカープロトコル + Infrastructure側具象型に修正し実装、DESIGN_DETAIL.md も追随更新済み）
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件、review-tdd: fatal 0件・low 1件は記録のみ）
+- [x] [CHECK] lint/format/build の実行と確認（`swift build` / `swift test` 6件green）
 
 ### フェーズ3: Application 層 - `SelectTargetUseCase`
 

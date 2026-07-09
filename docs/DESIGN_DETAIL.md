@@ -110,17 +110,21 @@ $ARGUMENTS
 | `mimeType`  | `String` | 常に `"image/png"`（MVP では PNG 固定）          |
 | `takenAt`   | `Date`   | 撮影時刻（ログ用途のみ。レスポンスには含めない） |
 
-### `CaptureHandle`（Infrastructure 層、技術的ハンドル）
+### `CaptureHandle`（Domain 層はプロトコルのみ、実体は Infrastructure 層）
 
-Domain 層は ScreenCaptureKit 型を知らない（DIP）。ピッカーが返す `SCContentFilter` は Infrastructure 層が Application 層に不透明な値として橋渡しする。
+Domain 層は ScreenCaptureKit 型を知らない（DIP）。`CaptureHandle` は中身を持たないマーカープロトコルとして Domain 層に置き、`SCContentFilter` を保持する具象型は Infrastructure 層に置く。
 
 ```swift
-struct CaptureHandle {
-    fileprivate let filter: SCContentFilter
+// Domain/CaptureHandle.swift
+protocol CaptureHandle: Sendable {}
+
+// Infrastructure/ScreenCaptureKitHandle.swift
+struct ScreenCaptureKitHandle: CaptureHandle {
+    let filter: SCContentFilter
 }
 ```
 
-Application 層は `CaptureHandle` を「次にキャプチャする際に使う不透明な値」として扱うのみで、中身を参照しない。
+`ContentPickerAdapter` は `ScreenCaptureKitHandle` を生成して `any CaptureHandle` として返し、`ScreenCaptureAdapter` は受け取った `CaptureHandle` を `ScreenCaptureKitHandle` にダウンキャストして `filter` を取り出す。Application 層は `CaptureHandle` を「次にキャプチャする際に使う不透明な値」として扱うのみで、中身を参照しない。
 
 ### `PickerOutcome` / `CaptureOutcome`（Domain 層、ポートの戻り値）
 
@@ -328,10 +332,12 @@ Sources/
       ContentPicking.swift             # プロトコル定義（ポート）
       ScreenCapturing.swift
       OverlayPresenting.swift
+      CaptureHandle.swift              # マーカープロトコル
     Infrastructure/
       ContentPickerAdapter.swift       # SCContentSharingPicker のラップ
       ScreenCaptureAdapter.swift       # SCScreenshotManager のラップ
       SelectionOverlayWindow.swift     # NSWindow オーバーレイ
+      ScreenCaptureKitHandle.swift     # CaptureHandle の具象型（SCContentFilter を保持）
 Tests/
   ScreenCaptureMCPTests/
     SelectionStateTests.swift
