@@ -82,15 +82,18 @@ $ARGUMENTS
 
 ### `SelectionState`（Domain 層、Entity・集約ルート）
 
-| フィールド      | 型               | 説明                             |
-| --------------- | ---------------- | -------------------------------- |
-| `currentTarget` | `CaptureTarget?` | 現在選択中の対象。`nil` は未選択 |
+| フィールド      | 型                     | 説明                                                                                                                       |
+| --------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `currentTarget` | `CaptureTarget?`       | 現在選択中の対象。`nil` は未選択                                                                                          |
+| `currentHandle` | `(any CaptureHandle)?` | 現在選択中の対象を再キャプチャするための技術的ハンドル。`currentTarget` と常に対で更新される（実装中に判明した不足分。`CaptureUseCase` が既存の選択を使って撮影する際、この値が無いと再キャプチャできないため `SelectionState` 自身に持たせる） |
 
-| メソッド     | シグネチャ                                      | 説明                           |
-| ------------ | ----------------------------------------------- | ------------------------------ |
-| `select`     | `mutating func select(_ target: CaptureTarget)` | 選択を更新する（選び直し含む） |
-| `clear`      | `mutating func clear()`                         | 未選択に戻す（対象消失時）     |
-| `isSelected` | `var isSelected: Bool { currentTarget != nil }` |                                |
+| メソッド     | シグネチャ                                                             | 説明                           |
+| ------------ | ----------------------------------------------------------------------- | ------------------------------ |
+| `select`     | `mutating func select(_ target: CaptureTarget, handle: any CaptureHandle)` | 選択を更新する（選び直し含む） |
+| `clear`      | `mutating func clear()`                                                 | 未選択に戻す（対象消失時）     |
+| `isSelected` | `var isSelected: Bool { currentTarget != nil }`                         |                                |
+
+`CaptureHandle` が Domain 層のマーカープロトコルであるため（[CaptureHandle](#capturehandledomain-層はプロトコルのみ実体は-infrastructure-層) 参照）、`SelectionState` がこれを保持しても DIP には違反しない。
 
 ### `CaptureTarget`（Domain 層、Value Object）
 
@@ -130,7 +133,7 @@ struct ScreenCaptureKitHandle: CaptureHandle {
 
 ```swift
 enum PickerOutcome {
-    case selected(CaptureTarget, CaptureHandle)
+    case selected(CaptureTarget, any CaptureHandle)
     case cancelled
     case failed(Error)
 }
@@ -173,7 +176,7 @@ sequenceDiagram
     OS-->>Picker: didUpdateWith(filter) または didCancelFor
     alt 選択確定
         Picker-->>UC: .selected(CaptureTarget, CaptureHandle)
-        UC->>State: select(target)
+        UC->>State: select(target, handle: handle)
         UC->>Overlay: show(target, handle)
         UC-->>MCP: "Selected: <name>"
     else キャンセル
@@ -208,7 +211,7 @@ sequenceDiagram
         UC->>Picker: present()
         alt 選択確定
             Picker-->>UC: .selected(target, handle)
-            UC->>State: select(target)
+            UC->>State: select(target, handle: handle)
             UC->>Overlay: show(target, handle)
             UC->>UC: captureAndRespond()（下記参照）
         else キャンセル
@@ -270,10 +273,10 @@ protocol ContentPicking {
     func present() async -> PickerOutcome
 }
 protocol ScreenCapturing {
-    func capture(_ handle: CaptureHandle) async -> CaptureOutcome
+    func capture(_ handle: any CaptureHandle) async -> CaptureOutcome
 }
 protocol OverlayPresenting {
-    func show(for target: CaptureTarget, handle: CaptureHandle)
+    func show(for target: CaptureTarget, handle: any CaptureHandle)
     func hide()
 }
 ```

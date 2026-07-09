@@ -46,22 +46,22 @@ Claude Code から `/capture-screen`（ネイティブピッカーで対象選�
 
 ### フェーズ4: Application 層 - `CaptureUseCase`
 
-- [ ] `Tests/Fakes/FakeScreenCapturer.swift`（あらかじめ設定した `CaptureOutcome` を返す手書きスタブ）を作成
-- [ ] [RED] `CaptureUseCaseTests`: 選択済み状態で `FakeScreenCapturer` が `.captured` を返すとき、`FakeOverlayPresenter.hide` → `.capture` → `FakeOverlayPresenter.show` の順で呼ばれ、image content が返るテストを作成（DESIGN_DETAIL.md フローB「選択済み」経路）
-- [ ] [GREEN] 選択済み・キャプチャ成功の経路を実装
-- [ ] [RED] 未選択状態で `FakeContentPicker` が `.selected` を返すとき、自動的にピッカーが呼ばれてから同じキャプチャ処理に合流し image content が返るテストを作成（UC-02 代替フロー 2a）
-- [ ] [GREEN] 未選択時の自動ピッカー起動→合流の経路を実装
-- [ ] [RED] 未選択状態で `FakeContentPicker` が `.cancelled` を返すとき、`FakeScreenCapturer` が一切呼ばれず「No target selected; capture skipped.」相当のメッセージが `isError: false` で返るテストを作成
-- [ ] [GREEN] 未選択・キャンセル経路を実装
-- [ ] [RED] 選択済み状態で `FakeScreenCapturer` が `.targetUnavailable` を返すとき、`SelectionState.clear()` が呼ばれ、ピッカー再提示に1回だけフォールバックするテスト（再提示後に選択確定すれば成功、再提示後もキャンセルなら「未選択」メッセージで終了）を作成（UC-02 代替フロー 4a）
-- [ ] [GREEN] 対象消失時の自動フォールバック経路を実装
-- [ ] [RED] `FakeScreenCapturer` が `.captureFailed(.permissionDenied)` を返すとき、オーバーレイが再表示され、`PermissionGuidance` の権限案内メッセージ（システム設定の許可手順を含む）が `isError: true` で返るテストを作成（UC-04、DESIGN_DETAIL.md の `CaptureFailureReason` 定義を参照）
-- [ ] [GREEN] `.permissionDenied` 分岐（権限案内メッセージの組み立て）を実装
-- [ ] [RED] `FakeScreenCapturer` が `.captureFailed(.other(underlying:))` を返すとき、オーバーレイが再表示され、元エラーの説明を含む汎用エラーメッセージが `isError: true` で返る（権限案内文言にはならない）テストを作成
-- [ ] [GREEN] `.other` 分岐（汎用エラーメッセージの組み立て）を実装
-- [ ] [REFACTOR] `CaptureUseCase` の分岐整理（フェーズ2〜4 で重複した組み立てロジックがあれば共通化）
-- [ ] [REVIEW] フェーズ実装の簡易セルフレビューと修正
-- [ ] [CHECK] lint/format/build の実行と確認
+- [x] `Tests/Fakes/FakeScreenCapturer.swift`（あらかじめ設定した `CaptureOutcome` を返す手書きスタブ）を作成
+- [x] [RED] `CaptureUseCaseTests`: 選択済み状態で `FakeScreenCapturer` が `.captured` を返すとき、`FakeOverlayPresenter.hide` → `.capture` → `FakeOverlayPresenter.show` の順で呼ばれ、image content が返るテストを作成（DESIGN_DETAIL.md フローB「選択済み」経路）
+- [x] [GREEN] 選択済み・キャプチャ成功の経路を実装
+- [x] [RED] 未選択状態で `FakeContentPicker` が `.selected` を返すとき、自動的にピッカーが呼ばれてから同じキャプチャ処理に合流し image content が返るテストを作成（UC-02 代替フロー 2a）
+- [x] [GREEN] 未選択時の自動ピッカー起動→合流の経路を実装
+- [x] [RED] 未選択状態で `FakeContentPicker` が `.cancelled` を返すとき、`FakeScreenCapturer` が一切呼ばれず「No target selected; capture skipped.」相当のメッセージが `isError: false` で返るテストを作成
+- [x] [GREEN] 未選択・キャンセル経路を実装
+- [x] [RED] 選択済み状態で `FakeScreenCapturer` が `.targetUnavailable` を返すとき、`SelectionState.clear()` が呼ばれ、ピッカー再提示に1回だけフォールバックするテスト（再提示後に選択確定すれば成功、再提示後もキャンセルなら「未選択」メッセージで終了）を作成（UC-02 代替フロー 4a）
+- [x] [GREEN] 対象消失時の自動フォールバック経路を実装
+- [x] [RED] `FakeScreenCapturer` が `.captureFailed(.permissionDenied)` を返すとき、オーバーレイが再表示され、`PermissionGuidance` の権限案内メッセージ（システム設定の許可手順を含む）が `isError: true` で返るテストを作成（UC-04、DESIGN_DETAIL.md の `CaptureFailureReason` 定義を参照）
+- [x] [GREEN] `.permissionDenied` 分岐（権限案内メッセージの組み立て）を実装
+- [x] [RED] `FakeScreenCapturer` が `.captureFailed(.other(underlying:))` を返すとき、オーバーレイが再表示され、元エラーの説明を含む汎用エラーメッセージが `isError: true` で返る（権限案内文言にはならない）テストを作成
+- [x] [GREEN] `.other` 分岐（汎用エラーメッセージの組み立て）を実装
+- [x] [REFACTOR] `CaptureUseCase` の分岐整理（`selectThenCapture` / `captureAndRespond` に分割し、`allowFallback` フラグで1回限りのフォールバックを表現。フェーズ2/3にも retrofit が波及: `SelectionState`/`SelectTargetUseCase` が `CaptureHandle` も保持するよう修正、DESIGN_DETAIL.md も追随更新〔P2〕）
+- [x] [REVIEW] フェーズ実装の簡易セルフレビューと修正（architecture-guard: 違反0件。review-tdd: high 0件のため非fatal、medium 1件・low 4件は記録のみ〔medium: `allowFallback=false` の「1回のみ」制約自体を検証するテストが無い＝mutation耐性なし。将来のフェーズや個別対応で追加を検討〕）
+- [x] [CHECK] lint/format/build の実行と確認（`swift build` / `swift test` 17件green）
 
 ### フェーズ5: MCP Server 層（ツール定義・ハンドラ）
 

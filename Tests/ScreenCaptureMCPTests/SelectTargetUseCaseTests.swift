@@ -34,7 +34,7 @@ import Testing
 @Test func selectTargetUseCaseKeepsPreviousSelectionWhenCancelledAfterAlreadySelected() async {
     let existing = CaptureTarget(osIdentifier: "1", kind: .window, displayName: "Terminal")
     var state = SelectionState()
-    state.select(existing)
+    state.select(existing, handle: FakeCaptureHandle())
     let picker = FakeContentPicker()
     picker.outcomeToReturn = .cancelled
     let overlay = FakeOverlayPresenter()
@@ -43,10 +43,6 @@ import Testing
     _ = await useCase.execute(state: &state)
 
     #expect(state.currentTarget == existing)
-}
-
-private struct DummyError: Error, CustomStringConvertible {
-    var description: String { "picker unavailable" }
 }
 
 @Test func selectTargetUseCaseReturnsErrorMessageWhenPickerFails() async {
