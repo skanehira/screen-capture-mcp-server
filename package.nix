@@ -18,8 +18,12 @@ stdenv.mkDerivation rec {
 
   src = fetchurl {
     url = "https://github.com/skanehira/screen-capture-mcp-server/releases/download/v${version}/screen-capture-mcp-server-macos.tar.gz";
-    hash = "sha256-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX="; # release 公開後に実値へ差し替え
+    hash = "sha256-8Mp03IfZpmD9EZDV6ooILQb7qfzuNvNu1Ukiu35TvkE=";
   };
+
+  # tarball はディレクトリを含まずバイナリ単体を格納しているため、genericBuild の
+  # 既定 unpackPhase (展開先ディレクトリへの cd を前提とする) が使えない。
+  dontUnpack = true;
 
   installPhase = ''
     runHook preInstall
