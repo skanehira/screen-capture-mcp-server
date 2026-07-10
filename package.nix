@@ -30,13 +30,14 @@ stdenv.mkDerivation rec {
     mkdir -p $out/bin
     tar -xzf $src -C $out/bin
     chmod +x $out/bin/ScreenCaptureMCP
+    ln -s ScreenCaptureMCP $out/bin/${pname}
     runHook postInstall
   '';
 
   meta = {
     description = "macOS screen capture MCP server for Claude Code";
     homepage = "https://github.com/skanehira/screen-capture-mcp-server";
-    mainProgram = "ScreenCaptureMCP";
+    mainProgram = "screen-capture-mcp-server";
     platforms = [ "aarch64-darwin" ];
   };
 }
