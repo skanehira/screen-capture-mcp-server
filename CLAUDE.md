@@ -22,6 +22,8 @@ swift build -c release   # release build
 swift test                # run all tests
 swift test --filter CaptureUseCaseTests                       # run one test target/class
 swift test --filter CaptureUseCaseTests/testCaptureSucceeds    # run one test method
+nix flake check           # validate flake.nix/package.nix
+nix build .#default       # fetch the published release binary via Nix (see flake.nix/package.nix)
 ```
 
 CI (`.github/workflows/ci.yml`) runs `lint` (`swift format lint`), `format` (`swift format

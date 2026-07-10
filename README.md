@@ -29,6 +29,18 @@ claude mcp add --scope project screen-capture -- <absolute-path-to-binary>
 
 Then approve the connection from `/mcp` inside a Claude Code session.
 
+### Via Nix
+
+If you manage packages with Nix, build the published release binary directly with:
+
+```sh
+nix build github:skanehira/screen-capture-mcp-server
+```
+
+The binary is produced at `result/bin/ScreenCaptureMCP`. To consume it as an overlay in another
+flake (e.g. Home Manager), add this repo as a flake input and apply `overlays.default`, which
+exposes `pkgs.screen-capture-mcp-server`.
+
 ## Usage
 
 Interaction happens through the `capture` skill (`.claude/skills/capture/SKILL.md`), which maps

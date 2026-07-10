@@ -1,0 +1,38 @@
+# GitHub Release (v*.*.*) の screen-capture-mcp-server-macos.tar.gz から
+# ビルド済みバイナリを取得するだけの derivation。
+# Swift/Xcode toolchain が nixpkgs に無く AppKit/ScreenCaptureKit 依存のためソースビルド不可。
+#
+# バージョン更新手順:
+#   1. version を新しい tag (例: 0.2.0) に更新
+#   2. nix store prefetch-file --json https://github.com/skanehira/screen-capture-mcp-server/releases/download/v<version>/screen-capture-mcp-server-macos.tar.gz
+#   3. 出力された hash を下記 hash に反映
+{
+  stdenv,
+  fetchurl,
+  lib,
+}:
+
+stdenv.mkDerivation rec {
+  pname = "screen-capture-mcp-server";
+  version = "0.1.0";
+
+  src = fetchurl {
+    url = "https://github.com/skanehira/screen-capture-mcp-server/releases/download/v${version}/screen-capture-mcp-server-macos.tar.gz";
+    hash = "sha256-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX="; # release 公開後に実値へ差し替え
+  };
+
+  installPhase = ''
+    runHook preInstall
+    mkdir -p $out/bin
+    tar -xzf $src -C $out/bin
+    chmod +x $out/bin/ScreenCaptureMCP
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "macOS screen capture MCP server for Claude Code";
+    homepage = "https://github.com/skanehira/screen-capture-mcp-server";
+    mainProgram = "ScreenCaptureMCP";
+    platforms = [ "aarch64-darwin" ];
+  };
+}
